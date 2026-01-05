@@ -1,0 +1,17 @@
+# Multi-stage build for parser
+FROM golang:1.24-alpine AS builder
+WORKDIR /build
+RUN apk add --no-cache git
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /parser cmd/parser/main.go
+
+FROM alpine:3.19
+RUN apk add --no-cache ca-certificates
+RUN adduser -D -u 1000 parser
+WORKDIR /app
+COPY --from=builder /parser /app/parser
+RUN mkdir -p /app/data/parsed && chown -R parser:parser /app
+USER parser
+ENTRYPOINT ["/app/parser"]

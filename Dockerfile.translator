@@ -1,0 +1,41 @@
+# Zone B: Translator (Low Risk, Limited Network)
+# This container only needs network access to the translation API
+
+FROM golang:1.24-alpine AS builder
+
+WORKDIR /build
+
+# Install dependencies
+RUN apk add --no-cache git
+
+# Copy go mod files first for caching
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build the translator binary
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /translator cmd/translator/main.go
+
+# Final stage
+FROM alpine:3.19
+
+# Add CA certificates for HTTPS requests to translation APIs
+RUN apk add --no-cache ca-certificates
+
+# Create non-root user
+RUN adduser -D -u 1000 translator
+
+WORKDIR /app
+
+# Copy binary from builder
+COPY --from=builder /translator /app/translator
+
+# Create data directories and set permissions
+RUN mkdir -p /app/data/parsed /app/data/translated && \
+    chown -R translator:translator /app
+
+USER translator
+
+ENTRYPOINT ["/app/translator"]

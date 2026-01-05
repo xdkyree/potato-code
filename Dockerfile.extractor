@@ -1,0 +1,41 @@
+# Zone B: Intelligence Extractor (Low Risk, No Network)
+# This container extracts identifiable information using regex patterns
+
+FROM golang:1.24-alpine AS builder
+
+WORKDIR /build
+
+# Install dependencies
+RUN apk add --no-cache git
+
+# Copy go mod files first for caching
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build the extractor binary
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /extractor cmd/extractor/main.go
+
+# Final stage
+FROM alpine:3.19
+
+# Add CA certificates (though no network needed)
+RUN apk add --no-cache ca-certificates
+
+# Create non-root user
+RUN adduser -D -u 1000 extractor
+
+WORKDIR /app
+
+# Copy binary from builder
+COPY --from=builder /extractor /app/extractor
+
+# Create data directories and set permissions
+RUN mkdir -p /app/data/translated /app/data/extracted && \
+    chown -R extractor:extractor /app
+
+USER extractor
+
+ENTRYPOINT ["/app/extractor"]
