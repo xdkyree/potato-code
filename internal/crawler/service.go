@@ -31,6 +31,7 @@ type Service struct {
 	targetsFile string
 	httpClient  *http.Client
 	config      CrawlConfig
+	crawled     map[string]bool // Track already crawled URLs
 }
 
 // NewService creates a new crawler service
@@ -39,6 +40,7 @@ func NewService(targetsFile string, httpClient *http.Client, cfg CrawlConfig) *S
 		targetsFile: targetsFile,
 		httpClient:  httpClient,
 		config:      cfg,
+		crawled:     make(map[string]bool),
 	}
 }
 
@@ -337,31 +339,84 @@ func (s *Service) CrawlFromSeeds(seeds []string) (*CrawlResult, error) {
 	}, nil
 }
 
+// CrawlSingleURL crawls a single URL and discovers links
+func (s *Service) CrawlSingleURL(urlStr string, currentDepth int) (*CrawlResult, error) {
+	if s.httpClient == nil {
+		return nil, fmt.Errorf("http client not configured")
+	}
+
+	var discovered []Target
+	seen := make(map[string]bool)
+
+	// Fetch page (now returns body, status code, and error)
+	body, statusCode, err := s.fetchPageWithStatus(urlStr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch page: %w", err)
+	}
+
+	// Extract links from HTML
+	links := s.extractLinks(body, urlStr)
+
+	// Process each link
+	for _, link := range links {
+		if seen[link] {
+			continue
+		}
+		seen[link] = true
+
+		// Check if same domain (if configured)
+		if s.config.SameDomainOnly {
+			if !s.isSameDomain(urlStr, link) {
+				continue
+			}
+		}
+
+		target := Target{
+			URL:    link,
+			Source: urlStr,
+			Type:   guessType(link),
+			Depth:  currentDepth + 1,
+		}
+
+		discovered = append(discovered, target)
+	}
+
+	return &CrawlResult{
+		DiscoveredTargets: discovered,
+		TotalFound:        len(discovered),
+		HTMLContent:       body,       // Include fetched HTML
+		StatusCode:        statusCode, // Include status code
+	}, nil
+}
+
 // fetchPage fetches a page via Tor
 func (s *Service) fetchPage(url string) (string, error) {
+	body, _, err := s.fetchPageWithStatus(url)
+	return body, err
+}
+
+// fetchPageWithStatus fetches a page via Tor and returns body, status code, and error
+func (s *Service) fetchPageWithStatus(url string) (string, int, error) {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("status %d", resp.StatusCode)
-	}
-
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return "", resp.StatusCode, err
 	}
 
-	return string(body), nil
+	// Return body even for non-200 status codes (let caller decide)
+	return string(body), resp.StatusCode, nil
 }
 
 // extractLinks finds all valid links in HTML
@@ -450,4 +505,70 @@ func guessType(url string) string {
 	}
 	
 	return "unknown"
+}
+
+// LoadCrawledHistory loads the list of already crawled URLs from file
+func (s *Service) LoadCrawledHistory(crawledFile string) error {
+	file, err := os.Open(crawledFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return err // File doesn't exist yet
+		}
+		return fmt.Errorf("failed to open crawled file: %w", err)
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	count := 0
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line != "" && !strings.HasPrefix(line, "#") {
+			s.crawled[line] = true
+			count++
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("failed to read crawled file: %w", err)
+	}
+
+	log.Printf("✓ Loaded %d previously crawled URLs", count)
+	return nil
+}
+
+// FilterUncrawled returns only URLs that haven't been crawled yet
+func (s *Service) FilterUncrawled(urls []string) []string {
+	var uncrawled []string
+	for _, url := range urls {
+		if !s.crawled[url] {
+			uncrawled = append(uncrawled, url)
+		}
+	}
+	return uncrawled
+}
+
+// MarkAsCrawled adds URLs to the crawled history file
+func (s *Service) MarkAsCrawled(urls []string, crawledFile string) error {
+	// Open file in append mode
+	file, err := os.OpenFile(crawledFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("failed to open crawled file: %w", err)
+	}
+	defer file.Close()
+
+	newCount := 0
+	for _, url := range urls {
+		if !s.crawled[url] {
+			if _, err := file.WriteString(url + "\n"); err != nil {
+				return fmt.Errorf("failed to write crawled URL: %w", err)
+			}
+			s.crawled[url] = true
+			newCount++
+		}
+	}
+
+	if newCount > 0 {
+		log.Printf("✓ Marked %d URLs as crawled", newCount)
+	}
+	return nil
 }

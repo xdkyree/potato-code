@@ -1,100 +1,156 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
+	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 )
 
-// Zone B: Intelligence Extractor (Low Risk, No Network)
-//
-// This service extracts identifiable information from translated posts:
-// - Contact information (Telegram, email, URLs)
-// - Pricing and payment details
-// - Service capabilities and targets
-// - Keywords for threat classification
+// Extractor Worker: Pulls translated files from queue, extracts intelligence, saves extracted data, discovers new URLs
 
 func main() {
-	log.Println("=== Intelligence Extractor ===")
+	log.Println("=== Extractor Worker ===")
 
-	inputDir := "data/translated"
-	outputDir := "data/extracted"
+	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
+	outputDir := getEnv("OUTPUT_DIR", "data/extracted")
 
-	log.Printf("Input: %s, Output: %s", inputDir, outputDir)
-
-	// Ensure output directory exists
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		log.Fatalf("Failed to create output directory: %v", err)
+	// Connect to Redis
+	queueClient, err := queue.NewClient(redisURL)
+	if err != nil {
+		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
+	defer queueClient.Close()
 
 	// Create extraction service
 	service := extractor.NewService()
 
-	// Determine which file to extract from
-	var inputFile string
-	if len(os.Args) > 1 {
-		// File specified as argument
-		inputFile = os.Args[1]
-		if !filepath.IsAbs(inputFile) {
-			inputFile = filepath.Join(inputDir, inputFile)
+	log.Println("Worker ready. Waiting for files to extract...")
+
+	processedCount := 0
+
+	// Main worker loop
+	for {
+		// Pop filename from extract queue
+		var fileData struct {
+			Filename string `json:"filename"`
+			URL      string `json:"url"`
 		}
-	} else {
-		// Find latest translated file
-		latest, err := extractor.GetLatestFile(inputDir, "translated_")
+
+		found, err := queueClient.PopJSON(queue.QueueFilesToExtract, 5*time.Second, &fileData)
 		if err != nil {
-			log.Fatalf("Failed to find translated file: %v", err)
+			log.Printf("Error popping from queue: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
 		}
-		inputFile = latest
-	}
 
-	log.Printf("Input file: %s", inputFile)
+		if !found {
+			// Queue empty, show stats and wait
+			if processedCount > 0 && processedCount%10 == 0 {
+				stats, _ := queueClient.GetStats()
+				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
+			}
+			continue
+		}
 
-	// Check if file exists
-	if _, err := os.Stat(inputFile); os.IsNotExist(err) {
-		log.Fatalf("Input file does not exist: %s", inputFile)
-	}
-
+		log.Printf("Extracting: %s", fileData.Filename)
 	// Extract intelligence
-	startTime := time.Now()
-	extracted, err := service.ExtractFromFile(inputFile)
-	if err != nil {
-		log.Fatalf("Extraction failed: %v", err)
-	}
-	duration := time.Since(startTime)
+		log.Printf("Extracting: %s", fileData.Filename)
 
-	// Generate output filename
-	timestamp := time.Now().Format("20060102150405")
-	outputFile := filepath.Join(outputDir, fmt.Sprintf("extracted_%s.json", timestamp))
-
-	// Save extracted data
-	if err := service.SaveExtractedData(extracted, outputFile); err != nil {
-		log.Fatalf("Failed to save extracted data: %v", err)
-	}
-
-	// Statistics
-	totalProviders := 0
-	totalContacts := 0
-	totalPricing := 0
-	highThreat := 0
-	
-	for _, thread := range extracted.Threads {
-		if thread.ServiceProvider != nil {
-			totalProviders++
-			totalContacts += len(thread.ServiceProvider.Contacts)
-			totalPricing += len(thread.ServiceProvider.Pricing)
+		// Extract intelligence from file
+		extracted, err := service.ExtractFromFile(fileData.Filename)
+		if err != nil {
+			log.Printf("  Error extracting: %v", err)
+			continue
 		}
-		if thread.ThreatLevel == "high" {
-			highThreat++
-		}
-	}
 
-	log.Printf("✓ Extraction complete in %s", duration.Round(time.Millisecond))
-	log.Printf("✓ Analyzed %d threads, identified %d service providers", len(extracted.Threads), totalProviders)
-	log.Printf("✓ Extracted %d contacts, %d pricing entries", totalContacts, totalPricing)
-	log.Printf("✓ High threat threads: %d", highThreat)
-	log.Printf("✓ Output saved to: %s", outputFile)
+		// Generate output filename
+		timestamp := time.Now().Format("20060102150405")
+		outputFile := outputDir + "/extracted_" + timestamp + ".json"
+
+		// Save extracted data
+		if err := service.SaveExtractedData(extracted, outputFile); err != nil {
+			log.Printf("  Error saving: %v", err)
+			continue
+		}
+
+		// Statistics
+		totalProviders := 0
+		totalContacts := 0
+		totalPricing := 0
+		highThreat := 0
+
+		for _, thread := range extracted.Threads {
+			if thread.ServiceProvider != nil {
+				totalProviders++
+				totalContacts += len(thread.ServiceProvider.Contacts)
+				totalPricing += len(thread.ServiceProvider.Pricing)
+			}
+			if thread.ThreatLevel == "high" {
+				highThreat++
+			}
+		}
+
+		log.Printf("  ✓ Extracted %d threads, %d providers, %d contacts, %d high-threat", 
+			len(extracted.Threads), totalProviders, totalContacts, highThreat)
+
+		// Discover new URLs from contacts and push to crawl queue
+		newURLs := 0
+		for _, thread := range extracted.Threads {
+			if thread.ServiceProvider != nil {
+				for _, contact := range thread.ServiceProvider.Contacts {
+					if contact.Type == "onion" || contact.Type == "url" {
+						// Add discovered URL to crawl queue for recursive discovery
+						added, _ := queueClient.PushUnique(
+							queue.QueueURLsToCrawl,
+							queue.SetQueuedCrawlURLs,
+							map[string]interface{}{
+								"url":   contact.Value,
+								"depth": 0, // Start fresh discovery
+							},
+							contact.Value,
+						)
+						if added {
+							newURLs++
+						}
+					}
+				}
+			}
+
+			// Also check supporting posts
+			for _, post := range thread.SupportingPosts {
+				for _, contact := range post.Contacts {
+					if contact.Type == "onion" || contact.Type == "url" {
+						added, _ := queueClient.PushUnique(
+							queue.QueueURLsToCrawl,
+							queue.SetQueuedCrawlURLs,
+							map[string]interface{}{
+								"url":   contact.Value,
+								"depth": 0,
+							},
+							contact.Value,
+						)
+						if added {
+							newURLs++
+						}
+					}
+				}
+			}
+		}
+
+		if newURLs > 0 {
+			log.Printf("  ✓ Discovered %d new URLs for crawling", newURLs)
+		}
+
+		processedCount++
+	}
+}
+
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
 }

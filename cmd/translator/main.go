@@ -1,94 +1,114 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"time"
 
-	"github.com/kyree/darkweb-intel-pipeline/internal/config"
+	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/translator"
 )
 
-// Zone B: Translator (Low Risk, No Network)
-//
-// This service translates parsed content from one language to another.
-// Design rationale:
-// - Runs with no network access except to translation API
-// - Reads parsed JSON files and outputs translated JSON files
-// - Supports multiple translation backends (Google, LibreTranslate)
-// - Batches translation requests for efficiency
-// - Can run on the latest parsed file or a specific file
+// Translator Worker: Pulls parsed files from queue, translates content, saves translated data, pushes to extract queue
 
 func main() {
-	log.Println("=== Translation Service ===")
+	log.Println("=== Translator Worker ===")
 
-	// Load configuration
-	cfg := config.Load()
-	log.Printf("Config: LibreTranslate at %s, TargetLang=%s",
-		cfg.Translator.APIURL, cfg.Translator.TargetLang)
-	log.Printf("Input: %s, Output: %s", cfg.Translator.InputDir, cfg.Translator.OutputDir)
+	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
+	libreTranslateURL := getEnv("LIBRETRANSLATE_URL", "http://libretranslate:5000")
+	outputDir := getEnv("OUTPUT_DIR", "data/translated")
+	targetLang := getEnv("TARGET_LANG", "en")
+	batchSize := 20  // Increased for faster processing
 
-	// Ensure output directory exists
-	if err := os.MkdirAll(cfg.Translator.OutputDir, 0755); err != nil {
-		log.Fatalf("Failed to create output directory: %v", err)
+	// Connect to Redis
+	queueClient, err := queue.NewClient(redisURL)
+	if err != nil {
+		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
+	defer queueClient.Close()
 
 	// Create LibreTranslate client
-	client := translator.NewClient(cfg.Translator.APIURL)
+	client := translator.NewClient(libreTranslateURL)
 
 	// Create translation service
-	service := translator.NewService(client, "auto", cfg.Translator.TargetLang, cfg.Translator.BatchSize)
+	service := translator.NewService(client, "auto", targetLang, batchSize)
 
-	// Determine which file to translate
-	var inputFile string
-	if len(os.Args) > 1 {
-		// File specified as argument
-		inputFile = os.Args[1]
-		if !filepath.IsAbs(inputFile) {
-			inputFile = filepath.Join(cfg.Translator.InputDir, inputFile)
+	log.Println("Worker ready. Waiting for files to translate...")
+
+	processedCount := 0
+
+	// Main worker loop
+	for {
+		// Pop filename from translate queue
+		var fileData struct {
+			Filename string `json:"filename"`
+			URL      string `json:"url"`
 		}
-	} else {
-		// Find latest parsed file
-		latest, err := translator.GetLatestFile(cfg.Translator.InputDir, "parsed_")
+
+		found, err := queueClient.PopJSON(queue.QueueFilesToTranslate, 5*time.Second, &fileData)
 		if err != nil {
-			log.Fatalf("Failed to find parsed file: %v", err)
+			log.Printf("Error popping from queue: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
 		}
-		inputFile = latest
+
+		if !found {
+			// Queue empty, show stats and wait
+			if processedCount > 0 && processedCount%10 == 0 {
+				stats, _ := queueClient.GetStats()
+				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
+			}
+			continue
+		}
+
+		log.Printf("Translating: %s", fileData.Filename)
+
+		// Translate the file
+		translated, err := service.TranslateFile(fileData.Filename)
+		if err != nil {
+			log.Printf("  Error translating: %v", err)
+			continue
+		}
+
+		// Generate output filename
+		timestamp := time.Now().Format("20060102150405")
+		outputFile := outputDir + "/translated_" + timestamp + ".json"
+
+		// Save translated data
+		err = service.SaveTranslatedData(translated, outputFile)
+		if err != nil {
+			log.Printf("  Error saving: %v", err)
+			continue
+		}
+
+		// Count total posts translated
+		totalPosts := 0
+		for _, thread := range translated.Threads {
+			totalPosts += len(thread.Posts)
+		}
+
+		log.Printf("  ✓ Translated %d threads with %d posts", len(translated.Threads), totalPosts)
+
+		// Push to extract queue
+		if len(translated.Threads) > 0 {
+			queueClient.PushUnique(
+				queue.QueueFilesToExtract,
+				queue.SetProcessedFiles,
+				map[string]interface{}{
+					"filename": outputFile,
+					"url":      fileData.URL,
+				},
+				outputFile,
+			)
+		}
+
+		processedCount++
 	}
+}
 
-	log.Printf("Input file: %s", inputFile)
-
-	// Check if file exists
-	if _, err := os.Stat(inputFile); os.IsNotExist(err) {
-		log.Fatalf("Input file does not exist: %s", inputFile)
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
 	}
-
-	// Translate the file
-	startTime := time.Now()
-	translated, err := service.TranslateFile(inputFile)
-	if err != nil {
-		log.Fatalf("Translation failed: %v", err)
-	}
-	duration := time.Since(startTime)
-
-	// Generate output filename
-	timestamp := time.Now().Format("20060102150405")
-	outputFile := filepath.Join(cfg.Translator.OutputDir, fmt.Sprintf("translated_%s.json", timestamp))
-
-	// Save translated data
-	if err := service.SaveTranslatedData(translated, outputFile); err != nil {
-		log.Fatalf("Failed to save translated data: %v", err)
-	}
-
-	// Count total posts translated
-	totalPosts := 0
-	for _, thread := range translated.Threads {
-		totalPosts += len(thread.Posts)
-	}
-
-	log.Printf("✓ Translation complete in %s", duration.Round(time.Millisecond))
-	log.Printf("✓ Translated %d threads, %d posts", len(translated.Threads), totalPosts)
-	log.Printf("✓ Output saved to: %s", outputFile)
+	return defaultValue
 }

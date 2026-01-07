@@ -20,7 +20,7 @@ func NewClient(apiURL string) *Client {
 	return &Client{
 		APIURL: apiURL,
 		HTTPClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: 120 * time.Second,  // Increased from 30s to 120s for large batches
 		},
 	}
 }

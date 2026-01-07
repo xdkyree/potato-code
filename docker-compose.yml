@@ -1,6 +1,38 @@
 # Dark Web Scraper - Docker Compose
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: cti-redis
+    restart: unless-stopped
+    networks:
+      - queue-network
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: cti-redis-gui
+    restart: unless-stopped
+    networks:
+      - queue-network
+    ports:
+      - "5540:5540"
+    volumes:
+      - redis-insight-data:/data
+    depends_on:
+      - redis
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+
   tor:
     image: dperson/torproxy:latest
     container_name: cti-tor
@@ -18,69 +50,84 @@ services:
       retries: 5
       start_period: 60s
 
-  scraper:
+  crawler:
     build:
       context: .
-      dockerfile: Dockerfile.scraper
-    container_name: cti-scraper
+      dockerfile: Dockerfile.crawler
     depends_on:
       tor:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - tor-network
+      - queue-network
     volumes:
-      - ./data/raw:/app/data/raw
-      - ./targets.txt:/app/targets.txt:ro
+      - ./data:/app/data
     environment:
       - TOR_SOCKS_HOST=tor
       - TOR_SOCKS_PORT=9050
-      - SCRAPER_WORKERS=${SCRAPER_WORKERS:-5}
-      - SCRAPER_TIMEOUT=${SCRAPER_TIMEOUT:-60s}
+      - REDIS_URL=redis://redis:6379
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=100m
-    restart: "no"
+    restart: unless-stopped
+    deploy:
+      replicas: 1
 
   parser:
     build:
       context: .
       dockerfile: Dockerfile.parser
-    container_name: cti-parser
-    network_mode: "none"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - queue-network
     volumes:
       - ./data/raw:/app/data/raw:ro
       - ./data/parsed:/app/data/parsed
+    environment:
+      - REDIS_URL=redis://redis:6379
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=100m
-    restart: "no"
+    restart: unless-stopped
+    deploy:
+      replicas: 1
 
   translator:
     build:
       context: .
       dockerfile: Dockerfile.translator
-    container_name: cti-translator
+    depends_on:
+      redis:
+        condition: service_healthy
+      libretranslate:
+        condition: service_started
     networks:
       - translator-network
+      - queue-network
     volumes:
       - ./data/parsed:/app/data/parsed:ro
       - ./data/translated:/app/data/translated
     environment:
+      - REDIS_URL=redis://redis:6379
       - TRANSLATOR_API_URL=${TRANSLATOR_API_URL:-http://libretranslate:5000}
       - TRANSLATOR_TARGET_LANG=${TRANSLATOR_TARGET_LANG:-en}
-      - TRANSLATOR_BATCH_SIZE=${TRANSLATOR_BATCH_SIZE:-10}
+      - TRANSLATOR_BATCH_SIZE=${TRANSLATOR_BATCH_SIZE:-20}
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=100m
-    restart: "no"
-    depends_on:
-      - libretranslate
+    restart: unless-stopped
+    deploy:
+      replicas: 5
 
   libretranslate:
     image: libretranslate/libretranslate:latest
@@ -97,80 +144,33 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.extractor
-    container_name: cti-extractor
-    network_mode: "none"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - queue-network
     volumes:
       - ./data/translated:/app/data/translated:ro
       - ./data/extracted:/app/data/extracted
+    environment:
+      - REDIS_URL=redis://redis:6379
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=100m
-    restart: "no"
-
-  crawler:
-    build:
-      context: .
-      dockerfile: Dockerfile.crawler
-    container_name: cti-crawler
-    networks:
-      - tor-network
-    volumes:
-      - ./data/extracted:/app/data/extracted:ro
-      - ./data/raw:/app/data/raw:ro
-      - ./targets.txt:/app/targets.txt
-    depends_on:
-      - tor
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp:noexec,nosuid,size=100m
-    restart: "no"
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: cti-ollama
-    networks:
-      - llm-network
     restart: unless-stopped
-    volumes:
-      - ollama-data:/root/.ollama
-    environment:
-      - OLLAMA_HOST=0.0.0.0:11434
-    ports:
-      - "11434:11434"
     deploy:
-      resources:
-        limits:
-          memory: 6G
-
-  llmanalyzer:
-    build:
-      context: .
-      dockerfile: Dockerfile.llmanalyzer
-    container_name: cti-llmanalyzer
-    networks:
-      - llm-network
-    volumes:
-      - ./data/translated:/app/data/translated:ro
-      - ./data/extracted:/app/data/extracted:ro
-      - ./data/analyzed:/app/data/analyzed
-    environment:
-      - OLLAMA_URL=http://ollama:11434
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-phi3:mini}
-    depends_on:
-      - ollama
-    restart: "no"
+      replicas: 1
 
 networks:
+  queue-network:
+    driver: bridge
   tor-network:
     driver: bridge
   translator-network:
     driver: bridge
-  llm-network:
-    driver: bridge
 
 volumes:
-  ollama-data:
+  redis-data:
+  redis-insight-data:

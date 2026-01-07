@@ -1,92 +1,102 @@
 package main
 
 import (
-	"flag"
 	"log"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/parser"
+	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 )
 
+// Parser Worker: Pulls filenames from queue, parses HTML, saves parsed data, pushes to translate queue
+
 func main() {
-	log.Println("=== HTML Parser (Zone A.5) ===")
+	log.Println("=== Parser Worker ===")
 
-	inputFile := flag.String("input", "", "Path to raw JSON file from scraper (optional - defaults to latest)")
-	inputDir := flag.String("inputdir", "data/raw", "Directory containing raw JSON files")
-	outputDir := flag.String("output", "data/parsed", "Output directory for parsed threads")
-	flag.Parse()
+	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
+	outputDir := getEnv("OUTPUT_DIR", "data/parsed")
 
-	// If no input file specified, find the latest raw file
-	if *inputFile == "" {
-		latest, err := findLatestRawFile(*inputDir)
-		if err != nil {
-			log.Fatalf("Failed to find raw file: %v", err)
+	// Connect to Redis
+	queueClient, err := queue.NewClient(redisURL)
+	if err != nil {
+		log.Fatalf("Failed to connect to Redis: %v", err)
+	}
+	defer queueClient.Close()
+
+	log.Println("Worker ready. Waiting for files to parse...")
+
+	processedCount := 0
+
+	// Main worker loop
+	for {
+		// Pop filename from parse queue
+		var fileData struct {
+			Filename string `json:"filename"`
+			URL      string `json:"url"`
 		}
-		*inputFile = latest
+
+		found, err := queueClient.PopJSON(queue.QueueFilesToParse, 5*time.Second, &fileData)
+		if err != nil {
+			log.Printf("Error popping from queue: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+
+		if !found {
+			// Queue empty, show stats and wait
+			if processedCount > 0 && processedCount%10 == 0 {
+				stats, _ := queueClient.GetStats()
+				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
+			}
+			continue
+		}
+
+		log.Printf("Parsing: %s", fileData.Filename)
+
+		// Load raw document
+		rawDoc, err := rawstore.LoadByPath(fileData.Filename)
+		if err != nil {
+			log.Printf("  Error loading file: %v", err)
+			continue
+		}
+
+		// Parse HTML
+		doc, err := parser.SaveParsed(outputDir, rawDoc)
+		if err != nil {
+			log.Printf("  Error parsing: %v", err)
+			continue
+		}
+
+		totalPosts := 0
+		for _, thread := range doc.Threads {
+			totalPosts += len(thread.Posts)
+		}
+
+		log.Printf("  ✓ Parsed %d threads with %d posts", len(doc.Threads), totalPosts)
+
+		// Push to translate queue if there's content
+		if len(doc.Threads) > 0 {
+			parsedFilename := doc.SavedPath
+			queueClient.PushUnique(
+				queue.QueueFilesToTranslate,
+				queue.SetProcessedFiles,
+				map[string]interface{}{
+					"filename": parsedFilename,
+					"url":      fileData.URL,
+				},
+				parsedFilename,
+			)
+		}
+
+		processedCount++
 	}
-
-	log.Printf("Input: %s", *inputFile)
-	log.Printf("Output: %s", *outputDir)
-
-	rawDoc, err := rawstore.LoadByPath(*inputFile)
-	if err != nil {
-		log.Fatalf("Failed to load raw document: %v", err)
-	}
-
-	log.Printf("Loaded %d results", len(rawDoc.Results))
-
-	doc, err := parser.SaveParsed(*outputDir, rawDoc)
-	if err != nil {
-		log.Fatalf("Failed to save parsed data: %v", err)
-	}
-
-	totalPosts := 0
-	for _, thread := range doc.Threads {
-		totalPosts += len(thread.Posts)
-	}
-
-	log.Printf("✓ Parsed %d threads with %d posts total", len(doc.Threads), totalPosts)
-	log.Printf("✓ Saved to: %s", doc.SavedPath)
 }
 
-// findLatestRawFile returns the most recently modified raw_*.json file
-func findLatestRawFile(dir string) (string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
 	}
-
-	var latestFile string
-	var latestTime time.Time
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-
-		name := entry.Name()
-		if !strings.HasPrefix(name, "raw_") || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		if info.ModTime().After(latestTime) {
-			latestTime = info.ModTime()
-			latestFile = filepath.Join(dir, name)
-		}
-	}
-
-	if latestFile == "" {
-		return "", os.ErrNotExist
-	}
-
-	return latestFile, nil
+	return defaultValue
 }
