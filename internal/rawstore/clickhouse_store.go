@@ -1,0 +1,101 @@
+package rawstore
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
+)
+
+type ClickHouseStore struct {
+	conn clickhouse.Conn
+}
+
+func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
+	opts, err := clickhouse.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid clickhouse dsn: %w", err)
+	}
+
+	conn, err := clickhouse.Open(opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open clickhouse connection: %w", err)
+	}
+
+	ctx := clickhouse.Context(context.Background(), clickhouse.WithSettings(map[string]interface{}{}))
+	if err := conn.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("failed to ping clickhouse: %w", err)
+	}
+
+	return &ClickHouseStore{conn: conn}, nil
+}
+
+func (s *ClickHouseStore) Close() error {
+	return s.conn.Close()
+}
+
+func (s *ClickHouseStore) InsertBatch(ctx context.Context, tableName string, data interface{}) error {
+	// 1. Validate that input is a slice
+	val := reflect.ValueOf(data)
+	if val.Kind() != reflect.Slice {
+		return fmt.Errorf("data must be a slice, got %T", data)
+	}
+
+	// Return early if slice is empty to avoid unnecessary network calls
+	if val.Len() == 0 {
+		return nil
+	}
+
+	// 2. Prepare the batch
+	// "INSERT INTO table" allows AppendStruct to match fields automatically via `ch` tags
+	batch, err := s.conn.PrepareBatch(ctx, fmt.Sprintf("INSERT INTO %s", tableName))
+	if err != nil {
+		return fmt.Errorf("failed to prepare batch for %s: %w", tableName, err)
+	}
+
+	// 3. Iterate over the slice and append to batch
+	for i := 0; i < val.Len(); i++ {
+		// Obtain the element value
+		elem := val.Index(i)
+
+		// Ensure we pass a pointer to AppendStruct. Create a new pointer and set its value.
+		ptr := reflect.New(elem.Type())
+		ptr.Elem().Set(elem)
+
+		if err := batch.AppendStruct(ptr.Interface()); err != nil {
+			return fmt.Errorf("failed to append struct at index %d: %w", i, err)
+		}
+	}
+
+	// 4. Send the batch
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("failed to send batch to %s: %w", tableName, err)
+	}
+
+	return nil
+}
+
+// Exec allows running generic queries like TRUNCATE, OPTIMIZE, or ALTER
+func (s *ClickHouseStore) Exec(ctx context.Context, query string, args ...interface{}) error {
+	return s.conn.Exec(ctx, query, args...)
+}
+
+// Select scans all rows matching the query into the destination slice.
+func (s *ClickHouseStore) Select(ctx context.Context, dest interface{}, query string, args ...interface{}) error {
+	// The driver's Select method automatically handles reflection
+	// mapping DB columns to struct fields with `ch` tags.
+	if err := s.conn.Select(ctx, dest, query, args...); err != nil {
+		return fmt.Errorf("failed to select: %w", err)
+	}
+	return nil
+}
+
+// Query returns rows for manual iteration.
+func (s *ClickHouseStore) Query(ctx context.Context, query string, args ...interface{}) (interface{}, error) {
+	rows, err := s.conn.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query: %w", err)
+	}
+	return rows, nil
+}

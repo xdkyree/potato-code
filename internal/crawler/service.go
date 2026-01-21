@@ -146,10 +146,10 @@ func (s *Service) DiscoverFromRaw(rawPath string) (*CrawlResult, error) {
 func (s *Service) extractOnionURLs(text string) []Target {
 	var targets []Target
 	seen := make(map[string]bool)
-	
+
 	// Clean HTML tags first
 	cleanText := htmlTagPattern.ReplaceAllString(text, " ")
-	
+
 	// Find all full URLs
 	matches := onionURLPattern.FindAllString(cleanText, -1)
 	for _, match := range matches {
@@ -186,22 +186,22 @@ func (s *Service) extractOnionURLs(text string) []Target {
 func cleanURL(url string) string {
 	// Remove trailing punctuation that might be part of HTML/text
 	url = strings.TrimRight(url, ".,;:!?'\"`)]}")
-	
+
 	// Validate it's a proper URL
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return ""
 	}
-	
+
 	// Must contain .onion
 	if !strings.Contains(url, ".onion") {
 		return ""
 	}
-	
+
 	// Remove any HTML fragments
 	if strings.Contains(url, "<") || strings.Contains(url, ">") {
 		return ""
 	}
-	
+
 	return url
 }
 
@@ -210,7 +210,7 @@ func (s *Service) AddToTargets(targets []Target) (int, error) {
 	// Read existing targets and clean them
 	existing := make(map[string]bool)
 	var validExisting []string
-	
+
 	if file, err := os.Open(s.targetsFile); err == nil {
 		defer file.Close()
 		scanner := bufio.NewScanner(file)
@@ -453,6 +453,10 @@ func (s *Service) extractLinks(html, baseURL string) []string {
 		// Clean and validate
 		cleaned := cleanURL(absURL)
 		if cleaned != "" && !seen[cleaned] {
+			// Skip static asset files (css, js, images, fonts, etc.)
+			if isAssetURL(cleaned) {
+				continue
+			}
 			seen[cleaned] = true
 			links = append(links, cleaned)
 		}
@@ -493,7 +497,7 @@ func (s *Service) isSameDomain(url1, url2 string) bool {
 // guessType attempts to classify the target type based on URL
 func guessType(url string) string {
 	urlLower := strings.ToLower(url)
-	
+
 	if strings.Contains(urlLower, "/forum") || strings.Contains(urlLower, "/thread") {
 		return "forum"
 	}
@@ -503,8 +507,38 @@ func guessType(url string) string {
 	if strings.Contains(urlLower, "/service") {
 		return "service"
 	}
-	
+
 	return "unknown"
+}
+
+// isAssetURL returns true if the URL points to a static asset we can skip
+func isAssetURL(u string) bool {
+	// Common static extensions to ignore
+	assetExts := []string{
+		".css", ".js", ".jpg", ".jpeg", ".png", ".gif", ".svg",
+		".ico", ".woff", ".woff2", ".ttf", ".eot", ".otf",
+		".map", ".pdf", ".zip", ".rar", ".7z", ".tar", ".gz",
+		".mp4", ".mp3", ".avi", ".mov",
+	}
+	scriptExts := []string{".php", ".asp", ".aspx", ".jsp"}
+
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	path := strings.ToLower(parsed.Path)
+
+	for _, ext := range assetExts {
+		if strings.HasSuffix(path, ext) {
+			return true
+		}
+	}
+	for _, ext := range scriptExts {
+		if strings.HasSuffix(path, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadCrawledHistory loads the list of already crawled URLs from file

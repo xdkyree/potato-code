@@ -154,6 +154,16 @@ func (s *Service) translatePosts(posts []Post) ([]TranslatedPost, error) {
 	return results, nil
 }
 
+// TranslatePosts is a public wrapper around the internal batching translator.
+func (s *Service) TranslatePosts(posts []Post) ([]TranslatedPost, error) {
+	return s.translatePosts(posts)
+}
+
+// TranslateThread is a public wrapper that translates a Thread into a TranslatedThread.
+func (s *Service) TranslateThread(thread Thread) (TranslatedThread, error) {
+	return s.translateThread(thread)
+}
+
 // SaveTranslatedData saves translated data to a JSON file
 func (s *Service) SaveTranslatedData(data *TranslatedData, outputPath string) error {
 	jsonData, err := json.MarshalIndent(data, "", "  ")

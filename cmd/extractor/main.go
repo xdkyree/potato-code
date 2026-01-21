@@ -1,21 +1,33 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"time"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
+	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
+	"github.com/kyree/darkweb-intel-pipeline/internal/translator"
 )
 
-// Extractor Worker: Pulls translated files from queue, extracts intelligence, saves extracted data, discovers new URLs
+// Extractor Worker: Pulls translated data from ClickHouse, extracts intelligence, discovers new URLs
 
 func main() {
 	log.Println("=== Extractor Worker ===")
 
-	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
-	outputDir := getEnv("OUTPUT_DIR", "data/extracted")
+	// Create context with cancellation for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
+	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
+	if clickhouseDSN == "" {
+		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	}
+	translationsTable := config.GetEnv("CLICKHOUSE_TRANSLATIONS_TABLE", "post_translations_libre")
 
 	// Connect to Redis
 	queueClient, err := queue.NewClient(redisURL)
@@ -24,22 +36,28 @@ func main() {
 	}
 	defer queueClient.Close()
 
+	// Connect to ClickHouse
+	store, err := rawstore.NewClickHouseStore(clickhouseDSN)
+	if err != nil {
+		log.Fatalf("Failed to connect to ClickHouse: %v", err)
+	}
+	defer store.Close()
+
 	// Create extraction service
 	service := extractor.NewService()
 
-	log.Println("Worker ready. Waiting for files to extract...")
+	log.Println("Worker ready. Waiting for URLs to extract...")
 
 	processedCount := 0
 
 	// Main worker loop
 	for {
-		// Pop filename from extract queue
-		var fileData struct {
-			Filename string `json:"filename"`
-			URL      string `json:"url"`
+		// Pop URL from extract queue
+		var jobData struct {
+			URL string `json:"url"`
 		}
 
-		found, err := queueClient.PopJSON(queue.QueueFilesToExtract, 5*time.Second, &fileData)
+		found, err := queueClient.PopJSON(queue.QueueFilesToExtract, 5*time.Second, &jobData)
 		if err != nil {
 			log.Printf("Error popping from queue: %v", err)
 			time.Sleep(5 * time.Second)
@@ -55,26 +73,59 @@ func main() {
 			continue
 		}
 
-		log.Printf("Extracting: %s", fileData.Filename)
-	// Extract intelligence
-		log.Printf("Extracting: %s", fileData.Filename)
+		log.Printf("Extracting intelligence from: %s", jobData.URL)
 
-		// Extract intelligence from file
-		extracted, err := service.ExtractFromFile(fileData.Filename)
+		// Fetch translated posts from ClickHouse
+		var translatedRows []translator.PostTranslationRow
+		readCtx, cancelRead := context.WithTimeout(ctx, 10*time.Second)
+		err = store.Select(readCtx, &translatedRows, "SELECT * FROM "+translationsTable+" WHERE url = ? ORDER BY post_date", jobData.URL)
+		cancelRead()
+
 		if err != nil {
-			log.Printf("  Error extracting: %v", err)
+			log.Printf("  Error fetching translated posts from DB: %v", err)
 			continue
 		}
 
-		// Generate output filename
-		timestamp := time.Now().Format("20060102150405")
-		outputFile := outputDir + "/extracted_" + timestamp + ".json"
-
-		// Save extracted data
-		if err := service.SaveExtractedData(extracted, outputFile); err != nil {
-			log.Printf("  Error saving: %v", err)
+		if len(translatedRows) == 0 {
+			log.Printf("  No translated posts found for URL: %s", jobData.URL)
 			continue
 		}
+
+		// Convert to TranslatedData structure
+		threadsMap := map[string]*translator.TranslatedThread{}
+		for _, row := range translatedRows {
+			if threadsMap[row.TranslatedThreadTitle] == nil {
+				threadsMap[row.TranslatedThreadTitle] = &translator.TranslatedThread{
+					Title:           row.TranslatedThreadTitle,
+					TitleTranslated: row.TranslatedThreadTitle,
+					ForumPath:       row.ForumPath,
+					Posts:           []translator.TranslatedPost{},
+				}
+			}
+			
+			post := translator.TranslatedPost{
+				ID:             row.PostID,
+				Author:         row.Author,
+				ParsedDate:     row.PostDate,
+				Text:           "", // We don't store original text in translations table
+				TextTranslated: row.TranslatedTextContent,
+			}
+			threadsMap[row.TranslatedThreadTitle].Posts = append(threadsMap[row.TranslatedThreadTitle].Posts, post)
+		}
+
+		var threads []translator.TranslatedThread
+		for _, thread := range threadsMap {
+			threads = append(threads, *thread)
+		}
+
+		translatedData := translator.TranslatedData{
+			TranslatedAt: time.Now(),
+			SourceFile:   "clickhouse:" + translationsTable,
+			Threads:      threads,
+		}
+
+		// Extract intelligence
+		extracted := service.ExtractFromTranslatedData(&translatedData, jobData.URL)
 
 		// Statistics
 		totalProviders := 0
@@ -146,11 +197,4 @@ func main() {
 
 		processedCount++
 	}
-}
-
-func getEnv(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
 }

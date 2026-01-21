@@ -52,3 +52,17 @@ type TranslatedPost struct {
 	Text            string    `json:"text"`
 	TextTranslated  string    `json:"text_translated"`
 }
+
+// PostTranslationRow represents a ClickHouse row for post_translations_libre table
+type PostTranslationRow struct {
+	PostID                 string            `ch:"post_id"`
+	DetectedLanguage       string            `ch:"detected_language"`
+	TranslatedThreadTitle  string            `ch:"translated_thread_title"`
+	URL                    string            `ch:"url"`
+	ForumPath              []string          `ch:"forum_path"`
+	Author                 string            `ch:"author"`
+	PostDate               time.Time         `ch:"post_date"`
+	TranslatedAt           time.Time         `ch:"translated_at"`
+	TranslatedTextContent  string            `ch:"translated_text_content"`
+	Attributes             map[string]string `ch:"attributes"`
+}

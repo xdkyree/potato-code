@@ -11,9 +11,9 @@ import (
 )
 
 type ParsedDocument struct {
-	ParsedAt time.Time `json:"parsed_at"`
-	Threads  []Thread  `json:"threads"`
-	SavedPath string   `json:"-"`
+	ParsedAt  time.Time `json:"parsed_at"`
+	Threads   []Thread  `json:"threads"`
+	SavedPath string    `json:"-"`
 }
 
 func SaveParsed(outputDir string, rawDoc *scraper.RawDocument) (*ParsedDocument, error) {

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"time"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
+	"github.com/kyree/darkweb-intel-pipeline/internal/parser"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
+	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 	"github.com/kyree/darkweb-intel-pipeline/internal/translator"
 )
 
@@ -14,11 +18,20 @@ import (
 func main() {
 	log.Println("=== Translator Worker ===")
 
-	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
-	libreTranslateURL := getEnv("LIBRETRANSLATE_URL", "http://libretranslate:5000")
-	outputDir := getEnv("OUTPUT_DIR", "data/translated")
-	targetLang := getEnv("TARGET_LANG", "en")
-	batchSize := 20  // Increased for faster processing
+	// Create context with cancellation for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
+	libreTranslateURL := config.GetEnv("LIBRETRANSLATE_URL", "http://libretranslate:5000")
+	targetLang := config.GetEnv("TARGET_LANG", "en")
+	batchSize := 20 // Increased for faster processing
+	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
+	if clickhouseDSN == "" {
+		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	}
+	translationsTable := config.GetEnv("CLICKHOUSE_TRANSLATIONS_TABLE", "post_translations_libre")
+	parsedTable := config.GetEnv("CLICKHOUSE_PARSED_TABLE", "parsed_posts")
 
 	// Connect to Redis
 	queueClient, err := queue.NewClient(redisURL)
@@ -33,17 +46,21 @@ func main() {
 	// Create translation service
 	service := translator.NewService(client, "auto", targetLang, batchSize)
 
+	// Connect to ClickHouse
+	store, err := rawstore.NewClickHouseStore(clickhouseDSN)
+	if err != nil {
+		log.Fatalf("Failed to connect to ClickHouse: %v", err)
+	}
+	defer store.Close()
+
 	log.Println("Worker ready. Waiting for files to translate...")
 
 	processedCount := 0
 
 	// Main worker loop
 	for {
-		// Pop filename from translate queue
-		var fileData struct {
-			Filename string `json:"filename"`
-			URL      string `json:"url"`
-		}
+		// Pop URL from translate queue
+		var fileData translator.TranslateJob
 
 		found, err := queueClient.PopJSON(queue.QueueFilesToTranslate, 5*time.Second, &fileData)
 		if err != nil {
@@ -61,54 +78,114 @@ func main() {
 			continue
 		}
 
-		log.Printf("Translating: %s", fileData.Filename)
+		log.Printf("Translating job: url=%s", fileData.URL)
 
-		// Translate the file
-		translated, err := service.TranslateFile(fileData.Filename)
+		// Fetch parsed posts from ClickHouse and group into threads
+		var parsedRows []parser.ParsedPost
+		readCtx, cancelRead := context.WithTimeout(ctx, 10*time.Second)
+		err = store.Select(readCtx, &parsedRows, "SELECT * FROM "+parsedTable+" WHERE url = ? ORDER BY post_date", fileData.URL)
+		cancelRead()
 		if err != nil {
-			log.Printf("  Error translating: %v", err)
+			log.Printf("  Error fetching parsed posts from DB: %v", err)
 			continue
 		}
 
-		// Generate output filename
-		timestamp := time.Now().Format("20060102150405")
-		outputFile := outputDir + "/translated_" + timestamp + ".json"
-
-		// Save translated data
-		err = service.SaveTranslatedData(translated, outputFile)
-		if err != nil {
-			log.Printf("  Error saving: %v", err)
+		if len(parsedRows) == 0 {
+			log.Printf("  No parsed posts found for URL: %s", fileData.URL)
 			continue
 		}
 
-		// Count total posts translated
-		totalPosts := 0
+		// Group posts by thread title and preserve forum path (take first seen)
+		threadsMap := map[string][]translator.Post{}
+		threadsPath := map[string][]string{}
+		for _, pr := range parsedRows {
+			// Map parser.ParsedPost -> translator.Post
+			p := translator.Post{
+				ID: pr.PostID,
+				Order: 0,
+				Author: pr.Author,
+				ParsedDate: pr.PostDate,
+				Text: pr.TextContent,
+			}
+			threadsMap[pr.ThreadTitle] = append(threadsMap[pr.ThreadTitle], p)
+			if len(threadsPath[pr.ThreadTitle]) == 0 && len(pr.ForumPath) > 0 {
+				// preserve the first non-empty forum path seen for this thread
+				threadsPath[pr.ThreadTitle] = pr.ForumPath
+			}
+		}
+
+		// Build ParsedData
+		var parsedData translator.ParsedData
+		parsedData.ParsedAt = time.Now()
+		for title, posts := range threadsMap {
+			t := translator.Thread{
+				Title: title,
+				ForumPath: threadsPath[title],
+				Posts: posts,
+			}
+			parsedData.Threads = append(parsedData.Threads, t)
+		}
+
+		// Translate each thread
+		translated := &translator.TranslatedData{
+			TranslatedAt: time.Now(),
+			SourceFile:   "from_clickhouse",
+			SourceLang:   "auto",
+			TargetLang:   targetLang,
+		}
+		for _, th := range parsedData.Threads {
+			tr, err := service.TranslateThread(th)
+			if err != nil {
+				log.Printf("  Error translating thread %s: %v", th.Title, err)
+				continue
+			}
+			translated.Threads = append(translated.Threads, tr)
+		}
+
+		// Prepare rows for ClickHouse
+		var rows []translator.PostTranslationRow
 		for _, thread := range translated.Threads {
-			totalPosts += len(thread.Posts)
+			for _, post := range thread.Posts {
+				row := translator.PostTranslationRow{
+					PostID:                post.ID,
+					DetectedLanguage:      translated.SourceLang,
+					TranslatedThreadTitle: thread.TitleTranslated,
+					URL:                   fileData.URL,
+					ForumPath:             thread.ForumPath,
+					Author:                post.Author,
+					PostDate:              post.ParsedDate,
+					TranslatedAt:         translated.TranslatedAt,
+					TranslatedTextContent: post.TextTranslated,
+					Attributes:           map[string]string{},
+				}
+				rows = append(rows, row)
+			}
 		}
 
-		log.Printf("  ✓ Translated %d threads with %d posts", len(translated.Threads), totalPosts)
+		// Insert into ClickHouse
+		if len(rows) > 0 {
+			insertCtx, cancelInsert := context.WithTimeout(ctx, 30*time.Second)
+			err := translator.InsertTranslations(insertCtx, store, translationsTable, rows)
+			cancelInsert()
 
-		// Push to extract queue
-		if len(translated.Threads) > 0 {
+			if err != nil {
+				log.Printf("  Error inserting translations to DB: %v", err)
+				continue
+			}
+
+			log.Printf("  ✓ Inserted %d translated posts into %s", len(rows), translationsTable)
+
+			// Push to extract queue
 			queueClient.PushUnique(
 				queue.QueueFilesToExtract,
 				queue.SetProcessedFiles,
 				map[string]interface{}{
-					"filename": outputFile,
 					"url":      fileData.URL,
 				},
-				outputFile,
+				fileData.URL,
 			)
 		}
 
 		processedCount++
 	}
-}
-
-func getEnv(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
 }

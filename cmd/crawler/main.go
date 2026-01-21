@@ -1,37 +1,46 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/crawler"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
-	"github.com/kyree/darkweb-intel-pipeline/internal/scraper"
 	"github.com/kyree/darkweb-intel-pipeline/internal/torhttp"
 )
-
-// Crawler Worker: Fetches URLs, discovers links, saves HTML, and queues files for parsing
 
 func main() {
 	log.Println("=== Crawler Worker ===")
 
-	redisURL := getEnv("REDIS_URL", "redis://localhost:6379")
-	torHost := getEnv("TOR_SOCKS_HOST", "tor")
-	torPortStr := getEnv("TOR_SOCKS_PORT", "9050")
-	torPort, _ := strconv.Atoi(torPortStr)
-	outputDir := getEnv("OUTPUT_DIR", "data/raw")
+	// Create context with cancellation for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	// Connect to Redis queue
+	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
+	torHost := config.GetEnv("TOR_SOCKS_HOST", "tor")
+	torPortStr := config.GetEnv("TOR_SOCKS_PORT", "9050")
+	torPort, _ := strconv.Atoi(torPortStr)
+	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
+	if clickhouseDSN == "" {
+		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	}
+
+	tableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
+
+	// 1. Connect to Redis queue
 	queueClient, err := queue.NewClient(redisURL)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
 	defer queueClient.Close()
 
-	// Create Tor HTTP client
+	// 2. Create Tor HTTP client
 	torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		SocksHost: torHost,
 		SocksPort: torPort,
@@ -42,34 +51,32 @@ func main() {
 		log.Fatalf("Failed to create Tor client: %v", err)
 	}
 
-	// Configure crawler
+	// 3. Configure crawler
 	cfg := crawler.CrawlConfig{
 		MaxDepth:       2,     // Crawl depth per URL
 		MaxPages:       20,    // Max pages to crawl per job
 		SameDomainOnly: false, // Follow all .onion links
 	}
 
-	// Create crawler service
 	service := crawler.NewService("", torClient, cfg)
 
-	// Create file store for saving raw HTML
-	store, err := rawstore.NewFileStore(outputDir)
+	// 4. Initialize ClickHouse Store
+	store, err := rawstore.NewClickHouseStore(clickhouseDSN)
 	if err != nil {
-		log.Fatalf("Failed to create file store: %v", err)
+		log.Fatalf("Failed to create ClickHouse store: %v", err)
 	}
+	// Ensure we close the connection when the worker stops
+	defer store.Close()
 
 	log.Printf("Worker ready. Waiting for URLs to crawl...")
-	log.Printf("Config: max_depth=%d, max_pages=%d\n", cfg.MaxDepth, cfg.MaxPages)
+	log.Printf("Config: max_depth=%d, max_pages=%d, table=%s\n", cfg.MaxDepth, cfg.MaxPages, tableName)
 
 	processedCount := 0
 
 	// Main worker loop
 	for {
 		// Pop URL from crawl queue
-		var urlData struct {
-			URL   string `json:"url"`
-			Depth int    `json:"depth"`
-		}
+		var urlData crawler.CrawlJob
 
 		found, err := queueClient.PopJSON(queue.QueueURLsToCrawl, 5*time.Second, &urlData)
 		if err != nil {
@@ -79,7 +86,6 @@ func main() {
 		}
 
 		if !found {
-			// Queue empty, show stats and wait
 			if processedCount > 0 && processedCount%10 == 0 {
 				stats, _ := queueClient.GetStats()
 				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
@@ -89,70 +95,76 @@ func main() {
 
 		log.Printf("Crawling [depth=%d]: %s", urlData.Depth, urlData.URL)
 
-		// Crawl the URL and discover links (also returns the fetched HTML)
+		// Crawl the URL
 		result, err := service.CrawlSingleURL(urlData.URL, urlData.Depth)
 		if err != nil {
 			log.Printf("  Warning: Crawl failed: %v", err)
 			continue
 		}
 
-		// Save the fetched HTML immediately (avoid re-fetching later)
-		doc := scraper.RawDocument{
-			ScrapedAt: time.Now(),
-			Results: []scraper.Result{
-				{
-					URL:        urlData.URL,
-					FetchedAt:  time.Now(),
-					StatusCode: result.StatusCode,
-					Body:       result.HTMLContent,
-				},
+		// 5. Prepare Data for ClickHouse using shared rawstore.RawWebPage
+		rows := []rawstore.RawWebPage{
+			{
+				URL:        urlData.URL,
+				Body:       string(result.HTMLContent), // Convert []byte to string for ClickHouse String column
+				StatusCode: uint16(result.StatusCode),
+				ScrapedAt:  time.Now(),
 			},
 		}
-		filename, err := store.Save(doc)
+
+		// 6. Insert into ClickHouse
+		insertCtx, insertCancel := context.WithTimeout(ctx, 10*time.Second)
+		err = store.InsertBatch(insertCtx, tableName, rows)
+		insertCancel()
+
 		if err != nil {
-			log.Printf("  Warning: Failed to save HTML: %v", err)
-			// Continue anyway - we still discovered links
+			log.Printf("  Error: Failed to insert into ClickHouse: %v", err)
 		} else {
-			log.Printf("  ✓ Saved HTML to %s (%d bytes)", filename, len(result.HTMLContent))
-			
-			// Push filename directly to parse queue (skip scraper)
-			queueClient.PushUnique(
-				queue.QueueFilesToParse,
-				queue.SetProcessedFiles,
-				map[string]string{
-					"filename": filename,
-					"url":      urlData.URL,
-				},
-				filename,
-			)
+			log.Printf("  ✓ Saved to DB table '%s' (%d bytes)", tableName, len(result.HTMLContent))
+
+			// 7. Push to Parse Queue only if body is non-empty
+			if strings.TrimSpace(string(result.HTMLContent)) != "" {
+				boolean, err := queueClient.PushUnique(
+					queue.QueueFilesToParse,
+					queue.SetProcessedFiles,
+					map[string]string{
+						"url": urlData.URL,
+					},
+					urlData.URL,
+				)
+				if err != nil {
+					log.Printf("  Error: Failed to push to parse queue: %v", err)
+				} else if boolean {
+					log.Printf("  ✓ Queued for parsing")
+				} else {
+					log.Printf("  ✓ Already queued for parsing before")
+				}
+			} else {
+				log.Printf("  - Empty body; stored in DB but not queued for parsing: %s", urlData.URL)
+			}
 		}
 
 		log.Printf("  ✓ Discovered %d links", len(result.DiscoveredTargets))
 
-		// Queue discovered URLs for crawling (deduplicated using seen set)
+		// 8. Queue discovered URLs
 		newCrawlURLs := 0
 		for _, target := range result.DiscoveredTargets {
-			// Check if URL has been seen before (in seen set)
 			alreadySeen, err := queueClient.IsInSet(queue.SetCrawledURLs, target.URL)
 			if err != nil {
 				log.Printf("  Error checking seen set: %v", err)
 				continue
 			}
 
-			// Skip if already seen
 			if alreadySeen {
 				continue
 			}
 
-			// Mark as seen immediately (before queuing)
 			_, err = queueClient.AddToSet(queue.SetCrawledURLs, target.URL)
 			if err != nil {
 				log.Printf("  Error adding to seen set: %v", err)
 				continue
 			}
 
-			// Add to crawl queue for recursive discovery (within depth limit)
-			// NOTE: We no longer push to scrape queue - HTML is saved during crawl
 			if target.Depth <= cfg.MaxDepth {
 				err = queueClient.Push(
 					queue.QueueURLsToCrawl,
@@ -170,11 +182,4 @@ func main() {
 		log.Printf("  ✓ Queued %d new URLs for crawling", newCrawlURLs)
 		processedCount++
 	}
-}
-
-func getEnv(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
 }

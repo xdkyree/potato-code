@@ -35,11 +35,15 @@ func (s *Service) ExtractFromFile(inputPath string) (*ExtractedData, error) {
 	}
 
 	log.Printf("Extracting from file: %s (%d threads)", filepath.Base(inputPath), len(translated.Threads))
+	return s.ExtractFromTranslatedData(&translated, filepath.Base(inputPath)), nil
+}
 
+// ExtractFromTranslatedData processes translated data and extracts intelligence
+func (s *Service) ExtractFromTranslatedData(translated *translator.TranslatedData, sourceIdentifier string) *ExtractedData {
 	// Create extracted data structure
 	extracted := &ExtractedData{
 		ExtractedAt: time.Now(),
-		SourceFile:  filepath.Base(inputPath),
+		SourceFile:  sourceIdentifier,
 		Threads:     make([]ThreadIntel, 0),
 	}
 
@@ -58,7 +62,7 @@ func (s *Service) ExtractFromFile(inputPath string) (*ExtractedData, error) {
 	}
 
 	log.Printf("✓ Extracted intelligence from %d threads", len(extracted.Threads))
-	return extracted, nil
+	return extracted
 }
 
 // extractThreadIntelligence analyzes a thread to identify service providers and supporting context

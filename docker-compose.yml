@@ -68,6 +68,7 @@ services:
       - TOR_SOCKS_HOST=tor
       - TOR_SOCKS_PORT=9050
       - REDIS_URL=redis://redis:6379
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -86,11 +87,9 @@ services:
         condition: service_healthy
     networks:
       - queue-network
-    volumes:
-      - ./data/raw:/app/data/raw:ro
-      - ./data/parsed:/app/data/parsed
     environment:
       - REDIS_URL=redis://redis:6379
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -112,14 +111,12 @@ services:
     networks:
       - translator-network
       - queue-network
-    volumes:
-      - ./data/parsed:/app/data/parsed:ro
-      - ./data/translated:/app/data/translated
     environment:
       - REDIS_URL=redis://redis:6379
       - TRANSLATOR_API_URL=${TRANSLATOR_API_URL:-http://libretranslate:5000}
       - TRANSLATOR_TARGET_LANG=${TRANSLATOR_TARGET_LANG:-en}
       - TRANSLATOR_BATCH_SIZE=${TRANSLATOR_BATCH_SIZE:-20}
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -149,11 +146,9 @@ services:
         condition: service_healthy
     networks:
       - queue-network
-    volumes:
-      - ./data/translated:/app/data/translated:ro
-      - ./data/extracted:/app/data/extracted
     environment:
       - REDIS_URL=redis://redis:6379
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
     security_opt:
       - no-new-privileges:true
     read_only: true

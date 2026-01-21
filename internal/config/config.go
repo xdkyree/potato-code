@@ -72,12 +72,17 @@ func Load() Config {
 	}
 }
 
-// getEnv retrieves an environment variable or returns a default value.
-func getEnv(key, defaultValue string) string {
+// GetEnv retrieves an environment variable or returns a default value.
+func GetEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
 	}
 	return defaultValue
+}
+
+// getEnv is deprecated, use GetEnv instead.
+func getEnv(key, defaultValue string) string {
+	return GetEnv(key, defaultValue)
 }
 
 // getEnvInt retrieves an integer environment variable or returns a default value.
