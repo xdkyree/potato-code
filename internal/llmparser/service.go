@@ -88,19 +88,36 @@ type OllamaResponse struct {
 
 // Parse sends HTML to LLM and gets structured extraction
 func (s *Service) Parse(ctx context.Context, url, htmlContent string) (*LLMExtracted, error) {
-	text := ExtractText(htmlContent)
-
-	const maxTokens = 300
-	if len(text) > maxTokens*4 {
-		text = text[:maxTokens*4] + "..."
+	// Convert HTML to clean Markdown
+	markdown, err := ConvertHTMLToMarkdown(htmlContent)
+	if err != nil {
+		// Fallback to old text extraction if conversion fails
+		fmt.Printf("  [LLM] Warning: Markdown conversion failed, using fallback: %v\n", err)
+		markdown = ExtractText(htmlContent)
 	}
 
 	// Pre-filter: Check if content is relevant
-	if !isRelevant(text) {
+	if !isRelevant(markdown) {
 		return nil, fmt.Errorf("content not relevant - skipping LLM processing")
 	}
 
-	fmt.Printf("  [LLM] Extracted text length: %d chars\n", len(text))
+	// Extract a simple page title for context (first heading or first line)
+	pageTitle := extractPageTitle(markdown)
+	
+	fmt.Printf("  [LLM] Markdown length: %d chars\n", len(markdown))
+	fmt.Printf("  [LLM] Page title: %s\n", pageTitle)
+
+	// Chunk the markdown with context awareness
+	chunks := ChunkMarkdown(markdown, pageTitle, 1700)
+	fmt.Printf("  [LLM] Split into %d chunks\n", len(chunks))
+
+	// Process each chunk and aggregate results
+	// For now, we'll process the first chunk only to maintain compatibility
+	// TODO: In future, process all chunks and merge results
+	chunk := chunks[0]
+	text := FormatChunkWithContext(chunk)
+
+	fmt.Printf("  [LLM] Processing chunk %d/%d (%d chars)\n", chunk.Index+1, chunk.TotalChunks, len(text))
 	fmt.Printf("  [LLM] Text preview: %s...\n", text[:min(200, len(text))])
 
 	// Get prompt template
