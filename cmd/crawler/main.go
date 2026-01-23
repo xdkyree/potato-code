@@ -53,9 +53,9 @@ func main() {
 
 	// 3. Configure crawler
 	cfg := crawler.CrawlConfig{
-		MaxDepth:       2,     // Crawl depth per URL
-		MaxPages:       20,    // Max pages to crawl per job
-		SameDomainOnly: false, // Follow all .onion links
+		MaxDepth:       999,   // Effectively unlimited - prevents depth overflow
+		MaxPages:       1000,  // Only used by Crawl() method, not CrawlSingleURL
+		SameDomainOnly: false, // Follow ALL .onion links - never-ending crawl across dark web
 	}
 
 	service := crawler.NewService("", torClient, cfg)
@@ -112,8 +112,8 @@ func main() {
 			},
 		}
 
-		// 6. Insert into ClickHouse
-		insertCtx, insertCancel := context.WithTimeout(ctx, 10*time.Second)
+		// 6. Insert into ClickHouse (increased timeout for remote DB)
+		insertCtx, insertCancel := context.WithTimeout(ctx, 30*time.Second)
 		err = store.InsertBatch(insertCtx, tableName, rows)
 		insertCancel()
 
@@ -124,6 +124,7 @@ func main() {
 
 			// 7. Push to Parse Queue only if body is non-empty
 			if strings.TrimSpace(string(result.HTMLContent)) != "" {
+				// 7a. Push to traditional parse queue
 				boolean, err := queueClient.PushUnique(
 					queue.QueueFilesToParse,
 					queue.SetProcessedFiles,
@@ -139,6 +140,21 @@ func main() {
 				} else {
 					log.Printf("  ✓ Already queued for parsing before")
 				}
+
+				// 7b. Push to LLM queue (parallel pipeline)
+				booleanLLM, err := queueClient.PushUnique(
+					queue.QueueRawToLLM,
+					queue.SetLLMQueued,
+					map[string]string{
+						"url": urlData.URL,
+					},
+					urlData.URL,
+				)
+				if err != nil {
+					log.Printf("  Error: Failed to push to LLM queue: %v", err)
+				} else if booleanLLM {
+					log.Printf("  ✓ Queued for LLM parsing")
+				}
 			} else {
 				log.Printf("  - Empty body; stored in DB but not queued for parsing: %s", urlData.URL)
 			}
@@ -148,7 +164,17 @@ func main() {
 
 		// 8. Queue discovered URLs
 		newCrawlURLs := 0
+		skippedDepth := 0
+		skippedSeen := 0
+		
 		for _, target := range result.DiscoveredTargets {
+			// Check depth limit first (fail fast)
+			if target.Depth > cfg.MaxDepth {
+				skippedDepth++
+				continue
+			}
+
+			// Check if already seen/queued
 			alreadySeen, err := queueClient.IsInSet(queue.SetCrawledURLs, target.URL)
 			if err != nil {
 				log.Printf("  Error checking seen set: %v", err)
@@ -156,30 +182,32 @@ func main() {
 			}
 
 			if alreadySeen {
+				skippedSeen++
 				continue
 			}
 
+			// Mark as seen only when actually queueing
 			_, err = queueClient.AddToSet(queue.SetCrawledURLs, target.URL)
 			if err != nil {
 				log.Printf("  Error adding to seen set: %v", err)
 				continue
 			}
 
-			if target.Depth <= cfg.MaxDepth {
-				err = queueClient.Push(
-					queue.QueueURLsToCrawl,
-					map[string]interface{}{
-						"url":   target.URL,
-						"depth": target.Depth,
-					},
-				)
-				if err == nil {
-					newCrawlURLs++
-				}
+			// Queue for crawling
+			err = queueClient.Push(
+				queue.QueueURLsToCrawl,
+				map[string]interface{}{
+					"url":   target.URL,
+					"depth": target.Depth,
+				},
+			)
+			if err == nil {
+				newCrawlURLs++
 			}
 		}
 
-		log.Printf("  ✓ Queued %d new URLs for crawling", newCrawlURLs)
+		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen)", 
+			newCrawlURLs, skippedDepth, skippedSeen)
 		processedCount++
 	}
 }

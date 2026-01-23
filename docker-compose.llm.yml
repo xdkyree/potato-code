@@ -1,0 +1,140 @@
+# Dark Web Scraper - LLM Pipeline (Crawler -> LLM Parser)
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: cti-redis-llm
+    restart: unless-stopped
+    networks:
+      - queue-network
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-llm-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: cti-redis-gui-llm
+    restart: unless-stopped
+    networks:
+      - queue-network
+    ports:
+      - "5540:5540"
+    volumes:
+      - redis-insight-llm-data:/data
+    depends_on:
+      - redis
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+
+  tor:
+    image: dperson/torproxy:latest
+    container_name: cti-tor-llm
+    restart: unless-stopped
+    networks:
+      - tor-network
+    ports:
+      - "9050:9050"
+    environment:
+      - TOR_NewCircuitPeriod=30
+    healthcheck:
+      test: ["CMD-SHELL", "curl --socks5 localhost:9050 --silent --fail http://check.torproject.org > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
+
+  crawler:
+    build:
+      context: .
+      dockerfile: Dockerfile.crawler
+    depends_on:
+      tor:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tor-network
+      - queue-network
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TOR_SOCKS_HOST=tor
+      - TOR_SOCKS_PORT=9050
+      - REDIS_URL=redis://redis:6379
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: cti-ollama
+    restart: unless-stopped
+    networks:
+      - llm-network
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  llmparser:
+    build:
+      context: .
+      dockerfile: Dockerfile.llmparser
+    depends_on:
+      redis:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    networks:
+      - queue-network
+      - llm-network
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=qwen2.5:1.5b
+      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
+      - CLICKHOUSE_LLM_TABLE=llm_extracted
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+
+networks:
+  queue-network:
+    driver: bridge
+  tor-network:
+    driver: bridge
+  llm-network:
+    driver: bridge
+
+volumes:
+  redis-llm-data:
+  redis-insight-llm-data:
+  ollama-data:

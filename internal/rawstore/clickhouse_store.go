@@ -99,3 +99,17 @@ func (s *ClickHouseStore) Query(ctx context.Context, query string, args ...inter
 	}
 	return rows, nil
 }
+
+// GetByURL fetches the HTML body for a specific URL from the raw table
+func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (string, error) {
+	query := fmt.Sprintf("SELECT html_body FROM %s WHERE url = ? ORDER BY scraped_at DESC LIMIT 1", tableName)
+	
+	var body string
+	row := s.conn.QueryRow(ctx, query, url)
+	if err := row.Scan(&body); err != nil {
+		return "", fmt.Errorf("failed to fetch URL %s: %w", url, err)
+	}
+	
+	return body, nil
+}
+

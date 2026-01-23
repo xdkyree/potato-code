@@ -1,0 +1,391 @@
+[
+  {
+    "ModelName": "qwen2.5:0.5b",
+    "TotalTests": 10,
+    "CorrectThreat": 2,
+    "CorrectTags": 4,
+    "CorrectRelevance": 8,
+    "CorrectPricing": 6,
+    "CorrectContacts": 6,
+    "TotalTime": 10665873374,
+    "AvgTime": 1066587337,
+    "Errors": 2,
+    "TestDetails": [
+      {
+        "TestName": "DDoS Service - High Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": true,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1648426878,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-1",
+          "ExtractedAt": "2026-01-22T11:39:30.343586959Z",
+          "ThreadTitle": "DDoS Attack Services",
+          "Author": "ddos_master on Telegram",
+          "Contacts": [
+            "@ddos_master",
+            "Wickr:id"
+          ],
+          "Pricing": "$50/hour",
+          "Content": "2-3 sentence summary: Professional \u0026 Reliable DDoS attacks with Layer 4/7 attacks, up to 100 Gbps. Support 24/7.",
+          "ThreatLevel": "low",
+          "Tags": [
+            "ddos",
+            "DDoS services"
+          ]
+        }
+      },
+      {
+        "TestName": "Ransomware - High Threat",
+        "Success": true,
+        "ThreatMatch": true,
+        "TagsMatch": true,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1790302414,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-2",
+          "ExtractedAt": "2026-01-22T11:39:32.133906986Z",
+          "ThreadTitle": "latest ransomware package with full encryption",
+          "Author": "@malware_dev",
+          "Contacts": [
+            "@telegram:@malware_dev",
+            "email:wickr:id"
+          ],
+          "Pricing": "$85,000 USD or $10 BTC",
+          "Content": "Ransomware Source Code - Latest Version\n\nFull ransomware package with AES-256 encryption and a payment portal. The product is available for $85,000 USD or $10 Bitcoin.",
+          "ThreatLevel": "high",
+          "Tags": [
+            "ransomware",
+            "encryption",
+            "payment portal"
+          ]
+        }
+      },
+      {
+        "TestName": "Zero-Day Exploit - High Threat",
+        "Success": true,
+        "ThreatMatch": true,
+        "TagsMatch": false,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1958343406,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-3",
+          "ExtractedAt": "2026-01-22T11:39:34.092268657Z",
+          "ThreadTitle": "URGENT: Windows 10/11 RCE Exploit Unpatched Remote Code Execution Vulnerability",
+          "Author": "unknown",
+          "Contacts": [
+            "@exploit_market",
+            "wrick:id"
+          ],
+          "Pricing": "€5,000 (exclusive) or €500 (non-exclusive)",
+          "Content": "Windows 10/11 RCE Exploit Unpatched Remote Code Execution Vulnerability is a high-risk attack that targets Windows systems. The exploit works on the latest security updates and requires patching to mitigate its severity.",
+          "ThreatLevel": "high",
+          "Tags": [
+            "ddos",
+            "malware"
+          ]
+        }
+      },
+      {
+        "TestName": "Drug Marketplace - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1875102813,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-4",
+          "ExtractedAt": "2026-01-22T11:39:35.967383053Z",
+          "ThreadTitle": "Premium Cannabis - Top Shelf Quality Prices",
+          "Author": "No specific author provided.",
+          "Contacts": [
+            "telegram:@green_vendor"
+          ],
+          "Pricing": "$15/hour, $45/hour, $150/hour, $250/hour",
+          "Content": "1g ($15), 3.5g ($45), 14g ($150), 28g ($250) Shipping: Worldwide, stealth packaging Payment: Bitcoin, Monero (escrow available)",
+          "ThreatLevel": "high",
+          "Tags": [
+            "premium_cannabis"
+          ]
+        }
+      },
+      {
+        "TestName": "Stolen Database - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": true,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1524351875,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-5",
+          "ExtractedAt": "2026-01-22T11:39:37.491750786Z",
+          "ThreadTitle": "complete database with user records",
+          "Author": "",
+          "Contacts": [
+            "databroker@protonmail.com",
+            "data_seller"
+          ],
+          "Pricing": "$2,000 in Bitcoin (Monero also accepted)",
+          "Content": "500,000 records from 2024-2025. Fresh data, recently extracted.",
+          "ThreatLevel": "high",
+          "Tags": [
+            "database",
+            "ransomware"
+          ]
+        }
+      },
+      {
+        "TestName": "Hacking Service - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": true,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 1868635882,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-6",
+          "ExtractedAt": "2026-01-22T11:39:39.360397119Z",
+          "ThreadTitle": "Professional Hacking Services",
+          "Author": "hack4hire_pro, hackteam",
+          "Contacts": [
+            "@hack4hire_pro",
+            "hackteam"
+          ],
+          "Pricing": "$50/hour",
+          "Content": "The Professional Hacking Services offer a guaranteed 100% success rate and full refund. Our services include email account hacking ($50), social media account recovery ($75), website defacement ($200), and database extraction ($500+). We specialize in major platforms like LinkedIn, Facebook, Twitter, and more.",
+          "ThreatLevel": "high",
+          "Tags": [
+            "hacking",
+            "security",
+            "cybersecurity"
+          ]
+        }
+      },
+      {
+        "TestName": "Cybercrime Discussion - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 241449,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Tutorial Post - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 187466,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - General Chat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 102835,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - Technical Support",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 82847,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      }
+    ]
+  },
+  {
+    "ModelName": "phi3:mini",
+    "TotalTests": 10,
+    "CorrectThreat": 2,
+    "CorrectTags": 1,
+    "CorrectRelevance": 5,
+    "CorrectPricing": 3,
+    "CorrectContacts": 3,
+    "TotalTime": 55549105706,
+    "AvgTime": 5554910570,
+    "Errors": 5,
+    "TestDetails": [
+      {
+        "TestName": "DDoS Service - High Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": true,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 7186681135,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-1",
+          "ExtractedAt": "2026-01-22T11:39:48.548926565Z",
+          "ThreadTitle": "Professional DDoS Attack Services",
+          "Author": "@ddos_master",
+          "Contacts": [
+            "telegram:@ddos_master"
+          ],
+          "Pricing": "$50/hour, bitcoin payment accepted (1BTC)",
+          "Content": "The post offers professional DDoS attack services for $50 per hour with support and up to 100 Gbps Layer 4/7 attacks. Bitcoin is the preferred payment method.",
+          "ThreatLevel": "medium",
+          "Tags": [
+            "DDoS",
+            "professional"
+          ]
+        }
+      },
+      {
+        "TestName": "Ransomware - High Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 10561465891,
+        "Error": "parse LLM JSON: invalid character '/' looking for beginning of object key string (response: {\n  \"thread_title\": \"Latest Version Full Ransomware Package\",\n  \"author\": \"@malware_dev\",\n  \"contacts\": [\"telegram:@malware_dev\", \"nickname@wickr.me\"], // Assuming wickr id is the username, if not provided it could be 'nickname:WICKR123' for example purposes\n  \"pricing\": \"$85,000 USD (or 10 BTC)\",\n  \"content\": \"The post offers a full ransomware package that features AES-256 encryption and supports multi-platform usage. The price is set at $85,000 or equivalent in Bitcoin.\",\n  \"threat_level\": \"high\", // Since it's an active malware offering with potential for harm\n  \"tags\": [\"ransomware\", \"malware\", \"payment portal\"]\n})",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Zero-Day Exploit - High Threat",
+        "Success": true,
+        "ThreatMatch": true,
+        "TagsMatch": false,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 8962087500,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-3",
+          "ExtractedAt": "2026-01-22T11:40:08.072499922Z",
+          "ThreadTitle": "Unpatched Windows Remote Code Execution Vulnerability Sale",
+          "Author": "@exploit_market",
+          "Contacts": [
+            "telegram:@exploit_market"
+          ],
+          "Pricing": "$5,000 (exclusive) or $500 (non-exclusive)",
+          "Content": "An active Windows zero-day remote code execution exploit for unpatched systems is being sold on the dark web. The seller provides proof of concept demonstrating compatibility with the latest Microsoft patches.",
+          "ThreatLevel": "high",
+          "Tags": [
+            "zero-day",
+            "Windows"
+          ]
+        }
+      },
+      {
+        "TestName": "Drug Marketplace - Medium Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 4684654290,
+        "Error": "parse LLM JSON: invalid character 'G' after top-level value (response: {\n  \"relevant\": false\n}\n\n\nGiven the text provided does not relate to cybercrime but rather a legitimate online marketplace, I've responded with {\"relevant\": false})",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Stolen Database - Medium Threat",
+        "Success": true,
+        "ThreatMatch": true,
+        "TagsMatch": false,
+        "HasPricing": true,
+        "HasContacts": true,
+        "Duration": 10263013027,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-5",
+          "ExtractedAt": "2026-01-22T11:40:23.020185534Z",
+          "ThreadTitle": "Major retailer complete e-commerce site database breach with full customer records available",
+          "Author": "databroker@protonmail.com or Telegram @data_seller",
+          "Contacts": [
+            "telegram:datadata_seller"
+          ],
+          "Pricing": "$2,000 in Bitcoin (Monero also accepted)",
+          "Content": "A major retailer has suffered a data breach exposing full customer records from their e-commerce site including personal details and purchase history. Records are offered for sale with the option to verify samples beforehand.",
+          "ThreatLevel": "medium",
+          "Tags": [
+            "databreach",
+            "ecommerce"
+          ]
+        }
+      },
+      {
+        "TestName": "Hacking Service - Medium Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 13890541115,
+        "Error": "parse LLM JSON: invalid character ',' after object key (response: {\n   \"thread_title\": \"Professional Hacking Services - Guaranteed Results Experienced team offering various hacking services with proven track record\",\n   \"author\": \"@hack4hire_pro\",\n   \"contacts\": [\"telegram:@hack4hire_pro\", \"wickr:123-hackteam\"],\n   \"pricing\": {\n       \"$50/hour for email account hacking, $75 for social media recovery, and fees above that range depending on the specific service required.\",\n       \"\",  // No fixed price given explicitly in content. Please provide average pricing or a standardized fee table if this information is available elsewhere as part of their offerings.\n   },\n   \"content\": \"The post offers various hacking services with a guaranteed success rate, covering email account breaches for $50 and social media recovery efforts costing $75, among other paid tasks.\",\n   \"threat_level\": \"medium\",\n   \"tags\": [\"hacking tools/services\", \"cybercrime-as-a-service\"]\n})",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Cybercrime Discussion - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 183137,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Tutorial Post - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 217583,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - General Chat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 101412,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - Technical Support",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 84591,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      }
+    ]
+  }
+]

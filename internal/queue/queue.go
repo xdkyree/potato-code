@@ -18,12 +18,15 @@ const (
 	QueueFilesToTranslate = "queue:files_to_translate"
 	QueueFilesToExtract  = "queue:files_to_extract"
 	QueueFilesToAnalyze  = "queue:files_to_analyze"
+	QueueRawToLLM        = "queue:raw_to_llm"
 
 	// Sets for deduplication
 	SetProcessedURLs     = "set:processed_urls"
 	SetCrawledURLs       = "set:crawled_urls"
 	SetQueuedCrawlURLs   = "set:queued_crawl_urls"  // Track URLs in crawl queue
 	SetProcessedFiles    = "set:processed_files"
+	SetLLMQueued         = "set:llm_queued"          // Track URLs queued for LLM
+	SetLLMProcessed      = "set:llm_processed"       // Track URLs processed by LLM
 )
 
 // Client wraps Redis client with queue operations
