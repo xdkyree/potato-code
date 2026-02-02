@@ -73,9 +73,14 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		start := time.Now()
 		
-		result, err := service.Parse(ctx, "http://test.onion/ddos", testHTML)
+		findings, err := service.ParseBatch(ctx, "http://test.onion/ddos", testHTML, "")
 		duration := time.Since(start)
 		cancel()
+
+		var result *llmparser.LLMExtracted
+		if err == nil && len(findings) > 0 {
+			result = findings[0]
+		}
 
 		promptResult := &PromptResult{
 			Version:  version,
@@ -86,8 +91,12 @@ func main() {
 
 		results[version] = promptResult
 
-		if err != nil {
-			fmt.Printf("\n❌ Failed: %v\n", err)
+		if err != nil || len(findings) == 0 {
+			if err != nil {
+				fmt.Printf("\n❌ Failed: %v\n", err)
+			} else {
+				fmt.Printf("\n❌ Failed: No findings extracted\n")
+			}
 			fmt.Printf("⏱️  Duration: %v\n", duration)
 		} else {
 			fmt.Printf("\n✅ Success\n")

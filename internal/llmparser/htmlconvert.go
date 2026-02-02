@@ -8,6 +8,31 @@ import (
 	md "github.com/JohannesKaufmann/html-to-markdown"
 )
 
+// UnescapeMarkdown removes markdown escape sequences to make text more readable for LLM
+// This helps small models better understand content with escaped characters
+func UnescapeMarkdown(text string) string {
+	// Remove backslash escapes for common markdown special characters
+	replacements := map[string]string{
+		"\\_": "_",  // Escaped underscores
+		"\\|": "|",  // Escaped pipes
+		"\\*": "*",  // Escaped asterisks
+		"\\[": "[",  // Escaped brackets
+		"\\]": "]",
+		"\\(": "(",  // Escaped parentheses
+		"\\)": ")",
+		"\\#": "#",  // Escaped hashes
+		"\\`": "`",  // Escaped backticks
+		"\\-": "-",  // Escaped dashes (in some contexts)
+	}
+	
+	result := text
+	for escaped, unescaped := range replacements {
+		result = strings.ReplaceAll(result, escaped, unescaped)
+	}
+	
+	return result
+}
+
 var converter *md.Converter
 
 func init() {
@@ -105,14 +130,15 @@ type Chunk struct {
 
 // ChunkMarkdown splits markdown into context-aware chunks
 // Splits at ~1600-1800 chars on paragraph boundaries with 200-char overlap
+// Enhanced to avoid splitting service offerings mid-description
 func ChunkMarkdown(markdown string, contextTitle string, targetSize int) []Chunk {
 	if targetSize <= 0 {
-		targetSize = 1700 // Default target size
+		targetSize = 900 // Smaller default for small models
 	}
 	
-	const overlapSize = 200
-	const minChunkSize = 1600
-	const maxChunkSize = 1800
+	const overlapSize = 250  // Balanced overlap
+	const minChunkSize = 800
+	const maxChunkSize = 1000
 	
 	// If content is small enough, return as single chunk
 	if len(markdown) <= maxChunkSize {
@@ -132,8 +158,7 @@ func ChunkMarkdown(markdown string, contextTitle string, targetSize int) []Chunk
 	chunks := []Chunk{}
 	currentChunk := ""
 	
-	for _, para := range paragraphs {
-		// Also check for horizontal rules which indicate major sections
+	for paraIdx, para := range paragraphs {
 		para = strings.TrimSpace(para)
 		if para == "" {
 			continue
@@ -145,29 +170,41 @@ func ChunkMarkdown(markdown string, contextTitle string, targetSize int) []Chunk
 		}
 		testChunk += para
 		
+		// Check if this paragraph looks like a service boundary (author name, heading)
+		// Examples: "DDoS_Master_Pro2026-01-20", "## Budget-Friendly Stresser Service"
+		isServiceBoundary := isServiceHeader(para)
+		
 		// If adding this paragraph exceeds max size, save current chunk
 		if len(testChunk) > maxChunkSize && currentChunk != "" {
-			chunks = append(chunks, Chunk{
-				Text:  currentChunk,
-				Index: len(chunks),
-			})
-			
-			// Start new chunk with overlap from previous chunk
-			overlap := extractOverlap(currentChunk, overlapSize)
-			currentChunk = overlap
-			if overlap != "" {
-				currentChunk += "\n\n"
+			// Don't split if we're in the middle of a service description
+			// Look ahead to see if next paragraph is a service boundary
+			nextIsServiceBoundary := false
+			if paraIdx+1 < len(paragraphs) {
+				nextPara := strings.TrimSpace(paragraphs[paraIdx+1])
+				nextIsServiceBoundary = isServiceHeader(nextPara)
 			}
-			currentChunk += para
+			
+			// If current paragraph is a service header, try to include it in next chunk
+			// Otherwise, if we've hit a natural boundary, chunk here
+			if isServiceBoundary || (!nextIsServiceBoundary && len(currentChunk) >= minChunkSize) {
+				chunks = append(chunks, Chunk{
+					Text:  currentChunk,
+					Index: len(chunks),
+				})
+				
+				// Start new chunk with enhanced overlap
+				overlap := extractServiceAwareOverlap(currentChunk, overlapSize)
+				currentChunk = overlap
+				if overlap != "" {
+					currentChunk += "\n\n"
+				}
+				currentChunk += para
+			} else {
+				// Include this paragraph to avoid splitting a service
+				currentChunk = testChunk
+			}
 		} else {
 			currentChunk = testChunk
-		}
-		
-		// If current chunk is at or above minimum size and we have more paragraphs,
-		// consider creating a chunk boundary
-		if len(currentChunk) >= minChunkSize {
-			// Look ahead - if next paragraph would make us too large, cut here
-			// This is handled in the next iteration
 		}
 	}
 	
@@ -187,6 +224,65 @@ func ChunkMarkdown(markdown string, contextTitle string, targetSize int) []Chunk
 	}
 	
 	return chunks
+}
+
+// isServiceHeader detects if a paragraph looks like a service/post header
+// Examples: author names, headings with service keywords
+func isServiceHeader(para string) bool {
+	// Check for markdown headings
+	if strings.HasPrefix(para, "#") {
+		return true
+	}
+	
+	// Check for author name patterns (often have underscores and dates)
+	// Example: "DDoS_Master_Pro2026-01-20" or "StressTester_Elite2026-01-21"
+	authorPattern := regexp.MustCompile(`^[A-Za-z_]+\d{4}-\d{2}-\d{2}`)
+	if authorPattern.MatchString(para) {
+		return true
+	}
+	
+	// Check for service indicator keywords at start of paragraph
+	serviceKeywords := []string{
+		"Premium ", "Professional ", "Budget-", "Enterprise-",
+		"DDoS ", "Stresser ", "Botnet ", "Ransomware ",
+		"Offering ", "Selling ", "Available:",
+	}
+	
+	for _, keyword := range serviceKeywords {
+		if strings.HasPrefix(para, keyword) {
+			return true
+		}
+	}
+	
+	return false
+}
+
+// extractServiceAwareOverlap extracts overlap that tries to include complete service context
+func extractServiceAwareOverlap(text string, overlapSize int) string {
+	if len(text) <= overlapSize {
+		return text
+	}
+	
+	// Start from overlapSize characters before the end
+	start := len(text) - overlapSize
+	
+	// Try to find a service boundary (heading, author name) to start from
+	remaining := text[start:]
+	
+	// Look for markdown headings
+	headingIdx := strings.Index(remaining, "\n##")
+	if headingIdx != -1 && headingIdx < overlapSize/2 {
+		start = start + headingIdx + 1
+		return strings.TrimSpace(text[start:])
+	}
+	
+	// Otherwise, find word boundary
+	idx := strings.IndexAny(remaining, " \n\t")
+	if idx != -1 && idx < 50 {
+		start = start + idx + 1
+	}
+	
+	return strings.TrimSpace(text[start:])
 }
 
 // extractOverlap extracts the last ~overlapSize characters from text

@@ -18,7 +18,7 @@ func main() {
 	// Environment variables
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
 	ollamaURL := config.GetEnv("OLLAMA_URL", "http://ollama:11434")
-	model := config.GetEnv("OLLAMA_MODEL", "qwen2.5:0.5b")
+	model := config.GetEnv("OLLAMA_MODEL", "qwen3:1.7b")
 	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
 	if clickhouseDSN == "" {
 		log.Fatal("CLICKHOUSE_DSN environment variable is required")
@@ -60,22 +60,58 @@ func main() {
 	log.Println("Worker ready. Waiting for URLs to process...")
 
 	processedCount := 0
+	batchSize := 10
+	batchTimeout := 30 * time.Second
+	var batch []llmparser.LLMExtracted
+	lastBatchTime := time.Now()
+
+	// Flush batch helper
+	flushBatch := func() {
+		if len(batch) == 0 {
+			return
+		}
+		
+		insertCtx, insertCancel := context.WithTimeout(ctx, 30*time.Second)
+		err := store.InsertBatch(insertCtx, tableName, batch)
+		insertCancel()
+
+		if err != nil {
+			log.Printf("  Error storing batch in DB: %v", err)
+		} else {
+			log.Printf("  ✓ Saved %d records to %s", len(batch), tableName)
+			processedCount += len(batch)
+		}
+		
+		batch = nil
+		lastBatchTime = time.Now()
+	}
 
 	// Main worker loop
 	for {
-		// Pop URL from LLM queue
+		// Check if batch timeout exceeded
+		if len(batch) > 0 && time.Since(lastBatchTime) > batchTimeout {
+			log.Printf("Batch timeout reached, flushing %d items", len(batch))
+			flushBatch()
+		}
+
+		// Pop URL from LLM queue with shorter timeout to check batch more frequently
 		var job struct {
 			URL string `json:"url"`
 		}
 
-		found, err := queueClient.PopJSON(queue.QueueRawToLLM, 5*time.Second, &job)
+		found, err := queueClient.PopJSON(queue.QueueRawToLLM, 2*time.Second, &job)
 		if err != nil {
 			log.Printf("Error popping from queue: %v", err)
-			time.Sleep(5 * time.Second)
+			time.Sleep(2 * time.Second)
 			continue
 		}
 
 		if !found {
+			// No items in queue - flush any pending batch
+			if len(batch) > 0 {
+				log.Printf("Queue empty, flushing %d pending items", len(batch))
+				flushBatch()
+			}
 			if processedCount > 0 && processedCount%10 == 0 {
 				log.Printf("Idle. Processed: %d", processedCount)
 			}
@@ -107,9 +143,9 @@ func main() {
 			continue
 		}
 
-		// Parse with LLM
+		// Parse with LLM using ParseBatch
 		parseCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
-		extracted, err := llmService.Parse(parseCtx, job.URL, rawHTML)
+		findings, err := llmService.ParseBatch(parseCtx, job.URL, rawHTML, "")
 		cancel()
 
 		if err != nil {
@@ -117,17 +153,19 @@ func main() {
 			continue
 		}
 
-		log.Printf("  ✓ Extracted: title=%q author=%q contacts=%d threat=%s",
-			extracted.ThreadTitle, extracted.Author, len(extracted.Contacts), extracted.ThreatLevel)
-
-		// Store in ClickHouse
-		insertCtx, insertCancel := context.WithTimeout(ctx, 10*time.Second)
-		err = store.Insert(insertCtx, tableName, extracted)
-		insertCancel()
-
-		if err != nil {
-			log.Printf("  Error storing in DB: %v", err)
+		if len(findings) == 0 {
+			log.Printf("  No findings extracted, skipping")
 			continue
+		}
+
+		log.Printf("  ✓ Extracted %d findings from URL", len(findings))
+
+		// Add all findings to batch
+		for i, finding := range findings {
+			log.Printf("    Finding %d: [%s] %q by %q | contacts=%d price=%s threat=%s",
+				i+1, finding.ItemType, finding.Title, finding.Vendor, 
+				len(finding.Contacts), finding.Price, finding.ThreatLevel)
+			batch = append(batch, *finding)
 		}
 
 		// Mark as processed
@@ -136,7 +174,10 @@ func main() {
 			log.Printf("  Error marking as processed: %v", err)
 		}
 
-		log.Printf("  ✓ Saved to %s", tableName)
-		processedCount++
+		// Flush batch if it reaches the batch size
+		if len(batch) >= batchSize {
+			log.Printf("Batch size reached (%d), flushing", len(batch))
+			flushBatch()
+		}
 	}
 }

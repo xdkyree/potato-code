@@ -165,7 +165,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 
 		testURL := fmt.Sprintf("http://test.onion/test-%d", i+1)
-		result, err := service.Parse(ctx, testURL, tc.HTML)
+		findings, err := service.ParseBatch(ctx, testURL, tc.HTML, "")
 		cancel()
 
 		// Check if relevant vs irrelevant matches expectation
@@ -175,16 +175,25 @@ func main() {
 			continue
 		}
 
-		if err == nil && !tc.ExpectedRelevant {
-			fmt.Printf("❌ FAIL: Expected irrelevant (should be filtered) but got extraction\n")
-			fmt.Printf("   Result: %+v\n", result)
+		if len(findings) == 0 && tc.ExpectedRelevant {
+			fmt.Printf("❌ FAIL: Expected relevant content but got 0 findings\n")
 			failed++
 			continue
 		}
 
-		if !tc.ExpectedRelevant && err != nil {
-			if strings.Contains(err.Error(), "not relevant") {
+		if (err == nil && len(findings) > 0) && !tc.ExpectedRelevant {
+			fmt.Printf("❌ FAIL: Expected irrelevant (should be filtered) but got extraction\n")
+			fmt.Printf("   Result: %+v\n", findings[0])
+			failed++
+			continue
+		}
+
+		if !tc.ExpectedRelevant && (err != nil || len(findings) == 0) {
+			if err != nil && strings.Contains(err.Error(), "not relevant") {
 				fmt.Printf("✅ PASS: Correctly filtered as irrelevant\n")
+				passed++
+			} else if len(findings) == 0 {
+				fmt.Printf("✅ PASS: Correctly returned 0 findings\n")
 				passed++
 			} else {
 				fmt.Printf("⚠️  WARN: Got error but not relevance filter: %v\n", err)
@@ -192,6 +201,9 @@ func main() {
 			}
 			continue
 		}
+
+		// Use first finding
+		result := findings[0]
 
 		// For relevant content, check extraction quality
 		if result != nil {

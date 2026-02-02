@@ -1,0 +1,353 @@
+2026/01/26 16:53:39 === Batch Findings Extraction Test ===
+
+2026/01/26 16:53:39 ✓ Test environment ready
+
+2026/01/26 16:53:39 === BATCH FINDINGS TEST HTML ===
+2026/01/26 16:53:39 HTML Length: 3534 chars
+2026/01/26 16:53:39 Expected: ~3000 chars to split into 2 chunks
+2026/01/26 16:53:39 Full HTML:
+
+<!DOCTYPE html>
+<html>
+<head><title>DDoS Services Thread - Multiple Vendors</title></head>
+<body>
+	<div class="forum-thread">
+		<h1>Professional DDoS Attack Services - Multiple Vendors</h1>
+		
+		<div class="post" id="post-1">
+			<div class="post-header">
+				<span class="author">DDoS_Master_Pro</span>
+				<span class="date">2026-01-20</span>
+			</div>
+			<div class="post-content">
+				<h2>Premium DDoS Service - High Power Attacks</h2>
+				<p>We are the most reliable DDoS service on the darknet with over 3 years of experience. Our botnet consists of 50,000+ compromised IoT devices worldwide providing massive attack capabilities.</p>
+				
+				<h3>What We Offer:</h3>
+				<ul>
+					<li>Layer 4 UDP/TCP floods up to 500 Gbps</li>
+					<li>Layer 7 HTTP/HTTPS application layer attacks</li>
+					<li>Bypass Cloudflare, OVH, and other DDoS protection</li>
+					<li>24/7 support and monitoring</li>
+					<li>Guaranteed uptime and instant attack start</li>
+				</ul>
+				
+				<h3>Pricing:</h3>
+				<p>Standard attacks: $200 per day | Premium attacks: $500 per day | Week-long campaigns: $2,500</p>
+				
+				<h3>Contact:</h3>
+				<p>Telegram: @ddos_master_pro | Email: contact@ddospro.onion | Wickr: ddosmaster</p>
+			</div>
+		</div>
+		
+		<div class="post" id="post-2">
+			<div class="post-header">
+				<span class="author">StressTester_Elite</span>
+				<span class="date">2026-01-21</span>
+			</div>
+			<div class="post-content">
+				<h2>Budget-Friendly Stresser Service</h2>
+				<p>Looking for affordable DDoS testing? We provide powerful stress testing services at competitive prices. Perfect for taking down small to medium websites and game servers.</p>
+				
+				<h3>Features:</h3>
+				<ul>
+					<li>Multiple attack methods: UDP, TCP-SYN, HTTP-GET, DNS amplification</li>
+					<li>Attack duration from 1 hour to 30 days</li>
+					<li>Real-time statistics dashboard</li>
+					<li>API access for automation</li>
+					<li>Anonymous payment via Bitcoin and Monero</li>
+				</ul>
+				
+				<h3>Our Prices:</h3>
+				<p>Hourly rate: $50/hour | Daily: $300/day | Weekly: $1,500 | Monthly: $4,000 (best value!)</p>
+				
+				<h3>Get Started:</h3>
+				<p>Contact us on Telegram: @stress_elite | Email: service@stresstest.onion</p>
+				<p>Visit our shop: http://stresstest7x9z.onion</p>
+			</div>
+		</div>
+		
+		<div class="post" id="post-3">
+			<div class="post-header">
+				<span class="author">Botnet_King</span>
+				<span class="date">2026-01-22</span>
+			</div>
+			<div class="post-content">
+				<h2>Enterprise-Grade DDoS Solutions</h2>
+				<p>Professional distributed denial of service attacks for serious clients. We specialize in taking down heavily protected targets including government sites, major corporations, and fortified infrastructure.</p>
+				
+				<h3>Our Capabilities:</h3>
+				<ul>
+					<li>1+ Tbps attack capacity from global botnet network</li>
+					<li>Advanced evasion techniques for modern DDoS mitigation</li>
+					<li>Custom attack vectors designed for your specific target</li>
+					<li>Persistent attacks lasting weeks or months</li>
+					<li>Complete anonymity and operational security</li>
+				</ul>
+				
+				<h3>Investment Required:</h3>
+				<p>Single day assault: $1,000 | One week campaign: $5,000 | Extended operations: Custom pricing (contact for quote)</p>
+				
+				<h3>Reach Me:</h3>
+				<p>Telegram: @botnet_king | Encrypted email: king@secureddos.onion | Session: 05abc123def456789</p>
+				<p>Serious inquiries only. Escrow accepted for first-time clients.</p>
+			</div>
+		</div>
+	</div>
+</body>
+</html>
+2026/01/26 16:53:39 ================================
+
+2026/01/26 16:53:39 Step 1: Convert to Markdown and verify chunking
+2026/01/26 16:53:39 Markdown length: 2389 chars
+2026/01/26 16:53:39 Full markdown:
+DDoS Services Thread - Multiple Vendors
+
+# Professional DDoS Attack Services - Multiple Vendors
+
+DDoS\_Master\_Pro2026-01-20
+
+## Premium DDoS Service - High Power Attacks
+
+We are the most reliable DDoS service on the darknet with over 3 years of experience. Our botnet consists of 50,000+ compromised IoT devices worldwide providing massive attack capabilities.
+
+### What We Offer:
+
+- Layer 4 UDP/TCP floods up to 500 Gbps
+- Layer 7 HTTP/HTTPS application layer attacks
+- Bypass Cloudflare, OVH, and other DDoS protection
+- 24/7 support and monitoring
+- Guaranteed uptime and instant attack start
+
+### Pricing:
+
+Standard attacks: $200 per day \| Premium attacks: $500 per day \| Week-long campaigns: $2,500
+
+### Contact:
+
+Telegram: @ddos\_master\_pro \| Email: contact@ddospro.onion \| Wickr: ddosmaster
+
+StressTester\_Elite2026-01-21
+
+## Budget-Friendly Stresser Service
+
+Looking for affordable DDoS testing? We provide powerful stress testing services at competitive prices. Perfect for taking down small to medium websites and game servers.
+
+### Features:
+
+- Multiple attack methods: UDP, TCP-SYN, HTTP-GET, DNS amplification
+- Attack duration from 1 hour to 30 days
+- Real-time statistics dashboard
+- API access for automation
+- Anonymous payment via Bitcoin and Monero
+
+### Our Prices:
+
+Hourly rate: $50/hour \| Daily: $300/day \| Weekly: $1,500 \| Monthly: $4,000 (best value!)
+
+### Get Started:
+
+Contact us on Telegram: @stress\_elite \| Email: service@stresstest.onion
+
+Visit our shop: http://stresstest7x9z.onion
+
+Botnet\_King2026-01-22
+
+## Enterprise-Grade DDoS Solutions
+
+Professional distributed denial of service attacks for serious clients. We specialize in taking down heavily protected targets including government sites, major corporations, and fortified infrastructure.
+
+### Our Capabilities:
+
+- 1+ Tbps attack capacity from global botnet network
+- Advanced evasion techniques for modern DDoS mitigation
+- Custom attack vectors designed for your specific target
+- Persistent attacks lasting weeks or months
+- Complete anonymity and operational security
+
+### Investment Required:
+
+Single day assault: $1,000 \| One week campaign: $5,000 \| Extended operations: Custom pricing (contact for quote)
+
+### Reach Me:
+
+Telegram: @botnet\_king \| Encrypted email: king@secureddos.onion \| Session: 05abc123def456789
+
+Serious inquiries only. Escrow accepted for first-time clients.
+2026/01/26 16:53:39 
+Created 3 chunks (expected 2)
+2026/01/26 16:53:39 
+--- Chunk 1 ---
+2026/01/26 16:53:39 Length: 1043 chars
+2026/01/26 16:53:39 Full text:
+DDoS Services Thread - Multiple Vendors
+
+# Professional DDoS Attack Services - Multiple Vendors
+
+DDoS\_Master\_Pro2026-01-20
+
+## Premium DDoS Service - High Power Attacks
+
+We are the most reliable DDoS service on the darknet with over 3 years of experience. Our botnet consists of 50,000+ compromised IoT devices worldwide providing massive attack capabilities.
+
+### What We Offer:
+
+- Layer 4 UDP/TCP floods up to 500 Gbps
+- Layer 7 HTTP/HTTPS application layer attacks
+- Bypass Cloudflare, OVH, and other DDoS protection
+- 24/7 support and monitoring
+- Guaranteed uptime and instant attack start
+
+### Pricing:
+
+Standard attacks: $200 per day \| Premium attacks: $500 per day \| Week-long campaigns: $2,500
+
+### Contact:
+
+Telegram: @ddos\_master\_pro \| Email: contact@ddospro.onion \| Wickr: ddosmaster
+
+StressTester\_Elite2026-01-21
+
+## Budget-Friendly Stresser Service
+
+Looking for affordable DDoS testing? We provide powerful stress testing services at competitive prices. Perfect for taking down small to medium websites and game servers.
+2026/01/26 16:53:39 
+--- Chunk 2 ---
+2026/01/26 16:53:39 Length: 1234 chars
+2026/01/26 16:53:39 Full text:
+## Budget-Friendly Stresser Service
+
+Looking for affordable DDoS testing? We provide powerful stress testing services at competitive prices. Perfect for taking down small to medium websites and game servers.
+
+### Features:
+
+- Multiple attack methods: UDP, TCP-SYN, HTTP-GET, DNS amplification
+- Attack duration from 1 hour to 30 days
+- Real-time statistics dashboard
+- API access for automation
+- Anonymous payment via Bitcoin and Monero
+
+### Our Prices:
+
+Hourly rate: $50/hour \| Daily: $300/day \| Weekly: $1,500 \| Monthly: $4,000 (best value!)
+
+### Get Started:
+
+Contact us on Telegram: @stress\_elite \| Email: service@stresstest.onion
+
+Visit our shop: http://stresstest7x9z.onion
+
+Botnet\_King2026-01-22
+
+## Enterprise-Grade DDoS Solutions
+
+Professional distributed denial of service attacks for serious clients. We specialize in taking down heavily protected targets including government sites, major corporations, and fortified infrastructure.
+
+### Our Capabilities:
+
+- 1+ Tbps attack capacity from global botnet network
+- Advanced evasion techniques for modern DDoS mitigation
+- Custom attack vectors designed for your specific target
+- Persistent attacks lasting weeks or months
+- Complete anonymity and operational security
+2026/01/26 16:53:39 
+--- Chunk 3 ---
+2026/01/26 16:53:39 Length: 567 chars
+2026/01/26 16:53:39 Full text:
+attack capacity from global botnet network
+- Advanced evasion techniques for modern DDoS mitigation
+- Custom attack vectors designed for your specific target
+- Persistent attacks lasting weeks or months
+- Complete anonymity and operational security
+
+### Investment Required:
+
+Single day assault: $1,000 \| One week campaign: $5,000 \| Extended operations: Custom pricing (contact for quote)
+
+### Reach Me:
+
+Telegram: @botnet\_king \| Encrypted email: king@secureddos.onion \| Session: 05abc123def456789
+
+Serious inquiries only. Escrow accepted for first-time clients.
+2026/01/26 16:53:39 
+Step 2: Parse with ParseBatch to extract multiple findings
+2026/01/26 16:53:39 Note: Testing batch extraction across multiple chunks
+  [FILTER] ✓ PASSED - signals=3 [contact currency service]
+  [LLM] Markdown length: 2389 chars
+  [LLM] Context header: DDoS Services Thread
+  [LLM] Split into 3 chunks
+  [LLM] Processing chunk 1/3 (1043 chars)
+  [LLM] After unescaping: 1034 chars (changed: true)
+  [LLM] Using prompt version: v9_ultra_aggressive
+  [LLM] Raw response preview: {
+
+
+	"findings": [
+		{
+			"thread_title": "Premium DDoS Service",
+			"author": "DDoS_Master_Pro",
+			"contacts": ["telegram:@ddos_master_pro"],
+			"pricing": "$200",
+			"currency": "USD",
+			"threat_l...
+  [LLM] Extracted 2 findings from response
+  [LLM] Finding 1 validation warnings: [insufficient_content]
+  [LLM] Finding 1: Premium DDoS Service (confidence: medium)
+  [LLM] Finding 2 validation warnings: [invalid_pricing_format suspicious_contact insufficient_content]
+  [LLM] Finding 2: StressTester_Elite (confidence: low)
+  [LLM] Chunk 1 extracted 2 findings
+  [LLM] Processing chunk 2/3 (1234 chars)
+  [LLM] After unescaping: 1228 chars (changed: true)
+  [LLM] Using prompt version: v9_ultra_aggressive
+  [LLM] Raw response preview: {
+
+
+ 
+}...
+  [LLM] Chunk 2 error: LLM determined content not relevant
+  [LLM] Processing chunk 3/3 (567 chars)
+  [LLM] After unescaping: 562 chars (changed: true)
+  [LLM] Using prompt version: v9_ultra_aggressive
+  [LLM] Raw response preview: {
+
+
+}...
+  [LLM] Chunk 3 error: LLM determined content not relevant
+  [LLM] Total findings across all chunks: 2
+2026/01/26 16:54:55 
+Extracted 2 findings
+2026/01/26 16:54:55 
+=== EXTRACTED FINDINGS ===
+2026/01/26 16:54:55 
+Finding 1:
+2026/01/26 16:54:55   Title: "Premium DDoS Service"
+2026/01/26 16:54:55   Author: "DDoS_Master_Pro"
+2026/01/26 16:54:55   Threat Level: high
+2026/01/26 16:54:55   Confidence: medium
+2026/01/26 16:54:55   Contacts: [telegram:@ddos_master_pro]
+2026/01/26 16:54:55   Pricing: "$200"
+2026/01/26 16:54:55   Tags: [ddos]
+2026/01/26 16:54:55   Content: ""
+2026/01/26 16:54:55 
+Finding 2:
+2026/01/26 16:54:55   Title: "StressTester_Elite"
+2026/01/26 16:54:55   Author: "StressTester_Elite"
+2026/01/26 16:54:55   Threat Level: high
+2026/01/26 16:54:55   Confidence: low
+2026/01/26 16:54:55   Contacts: []
+2026/01/26 16:54:55   Pricing: "Competitive prices"
+2026/01/26 16:54:55   Tags: [ddos]
+2026/01/26 16:54:55   Content: ""
+2026/01/26 16:54:55 ==========================
+
+2026/01/26 16:54:55 Step 3: Save all findings to database
+2026/01/26 16:54:55   ✓ Saved finding 1: Premium DDoS Service
+2026/01/26 16:54:55   ✓ Saved finding 2: StressTester_Elite
+2026/01/26 16:54:55 
+Step 4: Verify results
+2026/01/26 16:54:55   ✓ All 2 findings saved to table llm_batch_test
+2026/01/26 16:54:55 
+✓ Successfully extracted and saved 2 DDoS service advert(s)
+2026/01/26 16:54:55 ✓ Batch processing across 3 chunks working correctly
+2026/01/26 16:54:55 ✓ Each chunk can contain multiple findings that are extracted and saved separately
+2026/01/26 16:54:55 ✅ PASSED

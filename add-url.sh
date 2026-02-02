@@ -1,7 +1,7 @@
 #!/bin/bash
 # Add a single URL to the crawl queue
 
-REDIS_CONTAINER="${REDIS_CONTAINER:-cti-redis}"
+REDIS_CONTAINER="${REDIS_CONTAINER:-redis}"
 
 # Check if URL argument is provided
 if [ -z "$1" ]; then

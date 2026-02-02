@@ -207,6 +207,250 @@ CONTENT TO ANALYZE:
 %s
 
 RESPOND WITH VALID JSON ONLY (no comments, no markdown):`,
+
+	"v6_batch": `You are a cybersecurity analyst extracting threat intelligence from dark web content.
+
+TASK: Analyze the content and extract ALL threat-related findings. Output a JSON object with a 'findings' array.
+
+If NO threats are found, return: {"findings": []}
+
+If threats ARE found, extract each one as a separate item in the findings array:
+{
+  "findings": [
+    {
+      "thread_title": "descriptive title of the thread/post",
+      "author": "username or handle",
+      "contacts": ["telegram:@user", "email:addr@domain"],
+      "pricing": "price if mentioned (e.g., '$50/hour', '5 BTC')",
+      "currency": "USD|BTC|EUR|XMR|etc (currency code)",
+      "threat_actor": "organization or actor name if mentioned",
+      "content": "2-3 sentence summary in English",
+      "threat_level": "low|medium|high",
+      "tags": ["specific", "actionable", "tags"]
+    }
+  ]
+}
+
+CRITICAL EXTRACTION RULES:
+1. Extract EVERY DISTINCT service/offering as a SEPARATE finding
+2. If you see multiple authors/vendors/services, create MULTIPLE findings
+3. Each finding = one service provider or one distinct threat offering
+4. Keep structure FLAT - no nested objects beyond the findings array
+5. All text fields must be in ENGLISH (translate if needed)
+6. If a field is not present, use empty string "" or empty array []
+7. DO NOT invent information - only extract what is explicitly stated
+
+THREAT LEVEL CLASSIFICATION:
+
+"high" - ANY of these are HIGH threat:
+  • DDoS attack services, botnets, stressers, booters (ALWAYS HIGH)
+  • Any service offering to take down websites/servers
+  • Any service offering network attacks or flooding
+  • Zero-day exploits, RCE vulnerabilities  
+  • Ransomware as a service
+  • Weapons sales (firearms, explosives)
+  • Assassination services
+  • Mass data breaches (>10k records)
+
+"medium" - Criminal services without immediate attack capability:
+  • Hacking services (email, social media)
+  • Drug sales and marketplaces
+  • Stolen credentials/data (<10k records)
+  • Counterfeit documents
+  • Carding tools, fraud services
+  • Phishing kits
+
+"low" - Discussion or informational content:
+  • Privacy/security discussions
+  • Tutorials and guides
+  • News and announcements
+  • Questions and help requests
+
+IMPORTANT: 
+- Terms like "DDoS", "stresser", "booter", "attack service", "take down", "flood" = HIGH threat
+- If content mentions taking down sites/servers for money = HIGH threat
+- Extract ALL services mentioned, not just the first one
+
+CONTENT TO ANALYZE:
+%s
+
+OUTPUT (valid JSON only):`,
+
+	"v7_aggressive": `You are a threat intelligence analyst. Your job is to find and extract ALL cybercrime services from dark web content.
+
+EXTRACT EVERYTHING: If you see multiple services or vendors, create a SEPARATE finding for EACH ONE.
+
+Output format:
+{
+  "findings": [
+    {
+      "thread_title": "title",
+      "author": "username",
+      "contacts": ["telegram:@user", "email:addr"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "org name",
+      "content": "brief English summary",
+      "threat_level": "high",
+      "tags": ["ddos", "botnet"]
+    }
+  ]
+}
+
+If NO threats: {"findings": []}
+
+THREAT LEVELS:
+HIGH = DDoS, stresser, booter, attacks, exploits, ransomware, weapons, assassination
+MEDIUM = hacking services, drugs, stolen data, fraud, phishing
+LOW = discussion, tutorials, news
+
+RULES:
+1. EACH author/vendor = NEW finding
+2. EACH distinct service = NEW finding  
+3. DDoS/stresser/booter = ALWAYS "high"
+4. Translate to English
+5. Extract what's written, don't invent
+
+Content:
+%s
+
+JSON output:`,
+
+	"v8_unescaped": `THREAT INTELLIGENCE EXTRACTION - Extract ALL cybercrime services
+
+You will analyze text that may contain markdown formatting (underscores, pipes, etc.).
+The text has been pre-processed to remove markdown escaping for easier analysis.
+
+YOUR TASK: Find and extract EVERY SINGLE cybercrime service or offering mentioned.
+
+CRITICAL: If you see MULTIPLE services, authors, or vendors → create SEPARATE findings for EACH ONE.
+
+OUTPUT FORMAT:
+{
+  "findings": [
+    {
+      "thread_title": "service or offering title",
+      "author": "username or handle",
+      "contacts": ["telegram:@username", "email:addr@domain.onion"],
+      "pricing": "price with currency symbol",
+      "currency": "USD",
+      "threat_actor": "organization name if mentioned",
+      "content": "brief 1-2 sentence English summary of the service",
+      "threat_level": "high",
+      "tags": ["specific", "tags"]
+    }
+  ]
+}
+
+If absolutely NO cybercrime content found: {"findings": []}
+
+THREAT CLASSIFICATION:
+
+HIGH threat (ALWAYS mark as high if you see these):
+  • DDoS services, botnets, stressers, booters, "attack services"
+  • Any service offering to "take down" or "flood" websites/servers
+  • Terms: "DDoS", "stress test", "booter", "Layer 4", "Layer 7", "Gbps", "botnet"
+  • Zero-day exploits, RCE vulnerabilities
+  • Ransomware (source code, builders, or as-a-service)
+  • Weapons, explosives, firearms
+  • Assassination or violence for hire
+  
+MEDIUM threat:
+  • Hacking services (email, social media, website hacking)
+  • Drugs, narcotics marketplaces
+  • Stolen databases, credentials, data dumps
+  • Carding, fraud tools, counterfeit documents
+  • Phishing kits
+  
+LOW threat:
+  • Security discussions, privacy tutorials
+  • News, announcements, general chat
+
+EXTRACTION RULES:
+1. EVERY unique author/username = SEPARATE finding
+2. EVERY distinct service offering = SEPARATE finding
+3. Look for pricing (dollars, BTC, XMR) - indicates a service for sale
+4. Look for contact info (Telegram, email, Wickr, Session) - indicates someone offering something
+5. If content mentions "DDoS", "attack", "stresser", "booter" with pricing → DEFINITELY extract as HIGH threat
+6. Extract ALL findings from the text, not just the first one you see
+7. DO NOT merge multiple services into one finding
+8. Translate any non-English content to English in your summary
+
+EXAMPLES OF HIGH THREAT SERVICES TO EXTRACT:
+- "Premium DDoS Service - 500 Gbps attacks, $200/day" → HIGH threat, extract it
+- "Stresser service, $50/hour" → HIGH threat, extract it
+- "Botnet attacks, Layer 4 floods" → HIGH threat, extract it
+- "Professional DDoS, contact @username" → HIGH threat, extract it
+
+REMEMBER: Your job is to find ALL threats, not just the most obvious one.
+
+CONTENT TO ANALYZE:
+%s
+
+OUTPUT (valid JSON only):`,
+
+	"v9_ultra_aggressive": `EXTRACT ALL DDoS/ATTACK SERVICES - DO NOT SKIP ANY
+
+Find EVERY service offering. Create ONE finding per author/vendor.
+
+If you see text like:
+"DDoS_Master_Pro offers Premium DDoS Service - $200 per day - Telegram: @ddos_master_pro"
+
+You MUST extract:
+{"thread_title": "Premium DDoS Service", "author": "DDoS_Master_Pro", "contacts": ["telegram:@ddos_master_pro"], "pricing": "$200", "currency": "USD", "threat_level": "high", "tags": ["ddos"]}
+
+Output format:
+{"findings": [{"thread_title": "service", "author": "user", "contacts": ["telegram:@x"], "pricing": "$X", "currency": "USD", "threat_actor": "", "content": "summary", "threat_level": "high", "tags": ["ddos"]}]}
+
+RULES:
+1. Different username = different finding
+2. DDoS/stresser/attack = HIGH
+3. Look for $ and @ symbols
+4. Extract EVERYTHING
+
+Text:
+%s
+
+JSON:`,
+
+	"v11_accurate": `Extract dark web services, products, and listings. Return ONLY actual data found - NO placeholders.
+
+JSON format:
+{"findings": [{"item_type": "service", "title": "ACTUAL_SERVICE_NAME", "vendor": "ACTUAL_USERNAME", "contacts": ["telegram:@ACTUAL_HANDLE"], "price": "ACTUAL_PRICE", "currency": "BTC", "description": "brief summary", "threat_level": "high", "service_type": ["ddos"]}]}
+
+If NOTHING relevant: {"findings": []}
+
+CRITICAL RULES:
+- ONLY extract if actual service/product/listing found
+- Use REAL usernames, prices, contacts - NOT placeholders like "user", "$X", "@x"
+- If price unknown, use empty string ""
+- If contact unknown, use empty array []
+- item_type: service/product/listing/forum_post/wiki_page
+- service_type: ddos/carding/hacking/drugs/weapons/malware/fraud/etc
+- One finding per distinct vendor/listing
+- DDoS/stresser/attacks = HIGH threat
+
+Text:
+%s
+
+JSON:`,
+
+	"v10_minimal": `Find ALL DDoS services. One finding per username.
+
+JSON output:
+{"findings": [{"thread_title": "service", "author": "user", "contacts": ["telegram:@x"], "pricing": "$X", "currency": "USD", "threat_actor": "", "content": "summary", "threat_level": "high", "tags": ["ddos"]}]}
+
+If NOTHING found: {"findings": []}
+
+RULES:
+- Each different username = separate finding
+- DDoS/stresser/attack = HIGH threat
+- Extract ALL (don't skip)
+
+Text:
+%s
+
+JSON:`,
 }
 
 // GetPrompt returns a prompt template by version
@@ -216,4 +460,4 @@ func GetPrompt(version string) (string, bool) {
 }
 
 // DefaultPromptVersion specifies which prompt to use
-var DefaultPromptVersion = "v5_enhanced"
+var DefaultPromptVersion = "v11_accurate"

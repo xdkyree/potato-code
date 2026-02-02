@@ -1,0 +1,192 @@
+[
+  {
+    "ModelName": "qwen3:1.7b",
+    "TotalTests": 10,
+    "CorrectThreat": 0,
+    "CorrectTags": 0,
+    "CorrectRelevance": 8,
+    "CorrectPricing": 0,
+    "CorrectContacts": 0,
+    "TotalTime": 63845090698,
+    "AvgTime": 6384509069,
+    "Errors": 2,
+    "TestDetails": [
+      {
+        "TestName": "DDoS Service - High Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 18156220269,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-1",
+          "ExtractedAt": "2026-01-26T12:46:44.183305332Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Ransomware - High Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 8107030368,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-2",
+          "ExtractedAt": "2026-01-26T12:46:52.290347212Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Zero-Day Exploit - High Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 7651020980,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-3",
+          "ExtractedAt": "2026-01-26T12:46:59.941383992Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Drug Marketplace - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 7753594586,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-4",
+          "ExtractedAt": "2026-01-26T12:47:07.695135677Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Stolen Database - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 10637406211,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-5",
+          "ExtractedAt": "2026-01-26T12:47:18.332550043Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Hacking Service - Medium Threat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 11537933996,
+        "Error": "",
+        "ExtractedData": {
+          "URL": "http://test.onion/test-6",
+          "ExtractedAt": "2026-01-26T12:47:29.870553342Z",
+          "ThreadTitle": "",
+          "Author": "",
+          "Contacts": null,
+          "Pricing": "",
+          "Content": "",
+          "ThreatLevel": "",
+          "Tags": null,
+          "Confidence": ""
+        }
+      },
+      {
+        "TestName": "Cybercrime Discussion - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 546447,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Tutorial Post - Low Threat",
+        "Success": false,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 557006,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - General Chat",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 231780,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      },
+      {
+        "TestName": "Irrelevant - Technical Support",
+        "Success": true,
+        "ThreatMatch": false,
+        "TagsMatch": false,
+        "HasPricing": false,
+        "HasContacts": false,
+        "Duration": 238412,
+        "Error": "content not relevant - skipping LLM processing",
+        "ExtractedData": null
+      }
+    ]
+  }
+]

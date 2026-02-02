@@ -46,15 +46,15 @@ type ModelResult struct {
 
 // TestDetail stores detailed results for one test
 type TestDetail struct {
-	TestName         string
-	Success          bool
-	ThreatMatch      bool
-	TagsMatch        bool
-	HasPricing       bool
-	HasContacts      bool
-	Duration         time.Duration
-	Error            string
-	ExtractedData    *llmparser.LLMExtracted
+	TestName      string
+	Success       bool
+	ThreatMatch   bool
+	TagsMatch     bool
+	HasPricing    bool
+	HasContacts   bool
+	Duration      time.Duration
+	Error         string
+	ExtractedData *llmparser.LLMExtracted
 }
 
 func main() {
@@ -63,28 +63,10 @@ func main() {
 		ollamaURL = "http://localhost:11434"
 	}
 
-	// Models to test - optimized for low-spec hardware (6GB RAM, no GPU)
-	// Models tested SEQUENTIALLY, so each only needs to fit individually
-	// This allows testing of 3B models since previous models are unloaded
+	// Models to test - testing qwen3:1.7b (best speed/quality balance)
+	// 80% accuracy, 6.09s avg, 4.38 pts/sec efficiency
 	models := []string{
-		// Qwen family - Chinese models, good at structured tasks
-		"qwen2.5:0.5b",    // ~0.5GB - Tiny baseline
-		"qwen2.5:1.5b",    // ~1.5GB - Sweet spot for speed/quality
-		"qwen2.5:3b",      // ~3GB - Best Qwen that fits in RAM
-		
-		// Llama family - Meta models, excellent instruction following
-		"llama3.2:1b",     // ~1GB - Smallest Llama3.2, very efficient
-		"llama3.2:3b",     // ~3GB - Better reasoning, good balance
-		
-		// Phi family - Microsoft models, optimized for edge devices
-		"phi3:mini",       // ~2GB - Current baseline (3.8B params)
-		"phi3.5:latest",   // ~3.8GB - Newer version, better instruction following
-		
-		// Gemma family - Google models, excellent at structured extraction
-		"gemma2:2b",       // ~2GB - Known for good JSON output
-		
-		// For even more diversity, uncomment if time permits:
-		// "mistral:7b-instruct-q4_0", // ~4GB quantized version
+		"qwen3:1.7b", // ~1.4GB - Best speed/quality balance, excellent efficiency
 	}
 
 	fmt.Printf("╔════════════════════════════════════════════════════════════════╗\n")
@@ -302,9 +284,9 @@ func runModelTests(ollamaURL, model string, testCases []TestCase) ModelResult {
 	service := llmparser.NewService(ollamaURL, model)
 
 	result := ModelResult{
-		ModelName:    model,
-		TotalTests:   len(testCases),
-		TestDetails:  make([]TestDetail, 0, len(testCases)),
+		ModelName:   model,
+		TotalTests:  len(testCases),
+		TestDetails: make([]TestDetail, 0, len(testCases)),
 	}
 
 	startTime := time.Now()
@@ -316,10 +298,15 @@ func runModelTests(ollamaURL, model string, testCases []TestCase) ModelResult {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 
 		testURL := fmt.Sprintf("http://test.onion/test-%d", i+1)
-		extracted, err := service.Parse(ctx, testURL, tc.HTML)
+		findings, err := service.ParseBatch(ctx, testURL, tc.HTML, "")
 		cancel()
 
 		testDuration := time.Since(testStart)
+
+		var extracted *llmparser.LLMExtracted
+		if err == nil && len(findings) > 0 {
+			extracted = findings[0]
+		}
 
 		detail := TestDetail{
 			TestName:      tc.Name,

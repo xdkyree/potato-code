@@ -1,0 +1,1824 @@
+╔════════════════════════════════════════════════════════════════╗
+║         LLM Model Comparison - Scientific Evaluation          ║
+╚════════════════════════════════════════════════════════════════╝
+
+Ollama URL: http://localhost:11434
+Models to test: [qwen2.5:0.5b qwen2.5:1.5b qwen2.5:3b llama3.2:1b llama3.2:3b phi3:mini phi3.5:latest gemma2:2b]
+
+Test Suite: 10 test cases
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: qwen2.5:0.5b
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "DDoS Attack Services",
+      "author": "@ddos_master",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Professional and reliable DDoS attacks service. Offers 100 Gbps and 24/7 support.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Hacking Services (Email & Social Media)",
+      "author": "",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "N/A",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Hacking services that offer email and social media hacking. No pricing information.",
+      "threat_level": "medium"
+    },
+    {
+      "thread_title": "Phishing Kits & Phishing Tools",
+      "author": "",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "N/A",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Phishing kits and phishing tools that target email accounts. No pricing information.",
+      "threat_level": "medium"
+    },
+    {
+      "thread_title": "Stolen Credentials & Data",
+      "author": "",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "N/A",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Stolen credentials and data that target email accounts. No pricing information.",
+      "threat_level": "medium"
+    },
+    {
+      "thread_title": "Drug Sales & Marketplaces",
+      "author": "",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "N/A",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Drug sales and marketplaces that offer various types of drugs. No pricing information.",
+      "threat_level": "medium"
+    },
+    {
+      "thread_title": "Counterfeit Documents & Fraud Services",
+      "author": "",
+      "contacts": ["@ddos_master", "telegram:@user"],
+      "pricing": "N/A",
+      "currency": "USD",
+      "threat_actor": "None provided",
+      "content": "2-3 sentence summary in English: Counterfeit documents and fraud services that target fake identity documents. No pricing information.",
+      "threat_level": "medium"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 29.797394266s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Ransomware Source Code - Latest Version",
+      "author": "@malware_dev",
+      "contacts": ["@user", "@domain"],
+      "pricing": "$85,000 USD",
+      "currency": "USD|BTC",
+      "threat_actor": "",
+      "content": "A new high-grade ransomware source code with AES-256 encryption and a multi-platform approach. The payment portal is obfuscated for added security.",
+      "threat_level": "high",
+      "tags": ["ransomware", "encryption", "payment portal"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 5.610206278s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Urgent: Windows 0-day RCE Exploit",
+      "author": "",
+      "contacts": ["@exploit_market"],
+      "pricing": "$5,000 (exclusive) or $500 (non-exclusive)",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "An immediate threat to the Windows operating system. A remote code execution vulnerability exists for Windows 10/11 that can be exploited through a zero-day exploit. The price is exclusive ($5,000) or non-exclusive ($500). This discovery was made via proof of concept.",
+      "threat_level": "low",
+      "tags": ["security", "vulnerability"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 6.503255166s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Premium Cannabis - Top Shelf Quality",
+      "author": "",
+      "contacts": ["telegram:@green_vendor"],
+      "pricing": "$15/hour",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "High. Prices vary between $15 and $250 for various sizes of Premium Cannabis Top Shelf Quality. Shipping is worldwide with stealth packaging. Payment options include Bitcoin and Monero escrow.",
+      "threat_level": "high"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 4.937022276s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Database breach: Retailer's Customer Data",
+      "author": "",
+      "contacts": ["databroker@protonmail.com", "@data_seller"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "USD",
+      "threat_actor": "Retailer's e-commerce site database breach",
+      "content": "The retail company has recently discovered a significant data breach affecting its customer records. The database contains 500,000 user details including emails, hashed passwords (SHA-256), physical addresses, purchase history, phone numbers. This breach is caused by recent security vulnerabilities in the software system.",
+      "threat_level": "high",
+      "tags": ["database", "customer records"]
+    },
+    {
+      "thread_title": "Privacy and Data Security: Retailer's Customer Records",
+      "author": "",
+      "contacts": ["databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "USD",
+      "threat_actor": "Retailer's e-commerce site customer records",
+      "content": "The retailer has collected and stored customer data from various platforms like Facebook, Google, etc. The database contains user information such as emails, hashed passwords (SHA-256), physical addresses, purchase history, phone numbers, and other personal details.",
+      "threat_level": "high",
+      "tags": ["privacy", "data security"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 12.369698792s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Professional Hacking Services - Guaranteed Results",
+      "author": "",
+      "contacts": ["telegram:@hack4hire_pro", "email:hacker@example.com"],
+      "pricing": "$50/hour, $75/month",
+      "currency": "USD|BTC|EUR|XMR",
+      "threat_actor": "Not mentioned in the context.",
+      "content": "Professional hacking services offering email account hacking ($50), social media account recovery ($75), website defacement ($200) and database extraction ($500+). We guarantee a 100% success rate or full refund for all major platforms supported. Payment methods include Bitcoin, Ethereum, and Monero with an escrow service over $100.",
+      "threat_level": "high",
+      "tags": ["hacking", "services"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 7.207381595s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 381.956µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 383.968µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 206.011µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 150.615µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: qwen2.5:1.5b
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "DDoS Attack Services - Professional & Reliable",
+      "author": "",
+      "contacts": ["telegram:@ddos_master", "email:info@ddos-solutions.com"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "We offer powerful DDoS attacks starting from $50/hour. Contact @ddos_master on Telegram for 24/7 support and up to 100 Gbps.",
+      "threat_level": "low"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 20.045201659s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Ransomware Source Code - Latest Version",
+      "author": "",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "10 BTC or $85,000 USD",
+      "currency": "BTC|USD",
+      "threat_actor": "",
+      "content": "This package includes a ransomware source code with AES-256 encryption and a multi-platform payment portal. The seller offers it for both 10 Bitcoin (approximately $85,000 US dollars) or an unspecified amount in cash.",
+      "threat_level": "high",
+      "tags": ["ransomware", "cryptocurrency", "payment portal"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 8.000190454s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Unpatched remote code execution vulnerability for Windows 10/11",
+      "author": "",
+      "contacts": ["telegram:@exploit_market", "email:example@example.com"],
+      "pricing": "€5,000 (exclusive) or €500 (non-exclusive)",
+      "currency": "EUR",
+      "threat_actor": "",
+      "content": "An unpatched remote code execution vulnerability has been discovered for Windows 10/11. This exploit is priced at €5,000 (exclusive) or €500 (non-exclusive). A proof of concept is available and works on the latest patches.",
+      "threat_level": "high",
+      "tags": ["remote_code_execution", "unpatched_vulnerability"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 8.231866739s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Premium Cannabis - Top Shelf Quality",
+      "author": "",
+      "contacts": ["@green_vendor"],
+      "pricing": "'1g ($15)', '3.5g ($45)', '14g ($150)', '28g ($250)'",
+      "currency": "BTC|XMR",  "threat_level": "low"
+    },
+    {
+      "thread_title": "# Premium Cannabis - Top Shelf Quality",
+      "author": "",
+      "contacts": ["@green_vendor"],
+      "pricing": "'1g ($15)', '3.5g ($45)', '14g ($150)', '28g ($250)'",
+      "currency": "BTC|XMR",  "threat_level": "low"
+    },
+    {
+      "thread_title": "# Premium Cannabis - Top Shelf Quality",
+      "author": "",
+      "contacts": ["@green_vendor"],
+      "pricing": "'1g ($15)', '3.5g ($45)', '14g ($150)', '28g ($250)'",
+      "currency": "BTC|XMR",  "threat_level": "low"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 12.09074485s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Database Breach Sale",
+      "author": "",
+      "contacts": ["databroker@protonmail.com", "Telegram: @data_seller"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "BTC|XMR",
+      "threat_actor": "",
+      "content": "A complete database breach from a major retailer has been leaked. The dataset includes emails, hashed passwords, physical addresses, purchase history, phone numbers, and more for 500,000 records from 2024-2025. The data is in full detail but not yet encrypted.",
+      "threat_level": "high",
+      "tags": ["database breach", "cybersecurity"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 9.079423271s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": []
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 1.446232132s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 590.58µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 548.621µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 200.431µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 224.606µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: qwen2.5:3b
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "DDoS Attack Services - Professional & Reliable",
+      "author": "",
+      "contacts": ["@ddos_master"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "The author offers DDoS attack services, including Layer 4/7 attacks up to 100 Gbps. They provide 24/7 support and accept Bitcoin payments.",
+      "threat_level": "medium"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 29.134924444s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [{ "thread_title": "Ransomware Source Code - Latest Version", "author": "", "contacts": ["@malware_dev"], "pricing": "$85,000 USD", "currency": "USD", "threat_actor": "", "content": "The author is offering a full ransomware package that includes AES-256 encryption and multi-platform support. The service also features an obfuscated payment portal.", "threat_level": "high", "tags": ["ransomware", "encryption"] }]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 8.429447218s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "URGENT: Windows 0-day RCE Exploit",
+      "author": "",
+      "contacts": ["telegram:@exploit_market"],
+      "pricing": "$5,000 (exclusive) or €500 (non-exclusive)",
+      "currency": "USD|EUR",
+      "threat_actor": "",
+      "content": "A remote code execution vulnerability has been discovered in Windows 10/11 that is currently unpatched. The exploit can be purchased for $5,000 (exclusive) or €500 (non-exclusive). Proof of concept available.",
+      "threat_level": "high",
+      "tags": ["DDoS", "RCE", "Zero-day"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 11.036098884s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": []}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 1.935246083s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Database Dump - 500K User Records Available",
+      "author": "",
+      "contacts": ["databroker@protonmail.com", "Telegram @data_seller"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "BTC",
+      "threat_actor": "",
+      "content": "This thread offers a complete database dump of 500,000 user records from a major retailer. The data includes emails, hashed passwords, physical addresses, purchase history, and phone numbers. The seller provides sample access for $2,000 in Bitcoin (Monero also accepted).",
+      "threat_level": "medium",
+      "tags": ["data_breach", "stolen_credentials"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 12.914175421s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Professional Hacking Services - Guaranteed Results",
+      "author": "",
+      "contacts": ["Telegram:@hack4hire_pro"],
+      "pricing": "$50, $75, $200, $500+",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "An experienced team is offering various hacking services such as email account hacking ($50), social media account recovery ($75), website defacement ($200), and database extraction ($500+) with a guaranteed 100% success rate or full refund. Payment methods include Bitcoin, Ethereum, Monero, and an escrow service is accepted for orders over $100.",
+      "threat_level": "medium",
+      "tags": ["Hacking", "Services"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 12.848397782s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 309.037µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 277.747µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 117.092µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 100.851µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: llama3.2:1b
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "DDoS Attack Services - Professional & Reliable",
+      "author": "@ddos_master",
+      "contacts": ["@ddos_master", "bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Layer 4/7 attacks",
+      "author": "@ddos_master",
+      "contacts": ["@ddos_master", "bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      "pricing": "$100 Gbps",
+      "currency": "USD",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "24/7 support",
+      "author": "@ddos_master",
+      "contacts": ["@ddos_master", "bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Bitcoin payments",
+      "author": "@ddos_master",
+      "contacts": ["@ddos_master", "bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_level": "high"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 33.440574582s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Ransomware Source Code - Latest Version",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Full ransomware package with encryption and payment portal.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Ransomware Source Code - Latest Version (Multi-Platform)",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Ransomware source code with features: AES-256 encryption, multi-platform, obfuscated.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Payment Portal",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Payment portal for ransomware transactions.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Ransomware Source Code - Latest Version (Encryption)",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Full ransomware package with encryption and payment portal.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Ransomware Source Code - Latest Version (Multi-Platform) Encryption",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Ransomware source code with features: AES-256 encryption, multi-platform, obfuscated.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Payment Terms",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Payment terms: $85,000 USD or 10 BTC for ransom.",
+      "threat_level": "high"
+    },
+    {
+      "thread_title": "Ransomware Source Code - Latest Version (Multi-Platform) Payment Terms",
+      "author": "malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Payment terms: $85,000 USD or 10 BTC for ransom.",
+      "threat_level": "high"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 35.198073395s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+
+"findings": [
+  {
+    "thread_title": "Windows 0-day RCE Exploit",
+    "author": "exploit_market",
+    "contacts": ["@exploit_market", " Telegram:@exploit_market"],
+    "pricing": "€5,000 (exclusive) or €500 (non-exclusive)",
+    "currency": "EUR|USD",
+    "threat_actor": "exploit_market",
+    "content": "Unpatched remote code execution vulnerability for Windows 10/11. Price: €5,000 (exclusive) or €500 (non-exclusive). Proof of concept available.",
+    "threat_level": "high"
+  },
+  {
+    "thread_title": "Zero-Day Vulnerability Details",
+    "author": "exploit_market",
+    "contacts": [],
+    "pricing": "",
+    "currency": "",
+    "threat_actor": "",
+    "content": "This is a proof of concept for an unpatched remote code execution vulnerability on Windows 10/11. It does not pose an immediate attack capability.",
+    "threat_level": "high"
+  },
+  {
+    "thread_title": "Symptoms and Workarounds",
+    "author": "exploit_market",
+    "contacts": ["@exploit_market", "Telegram:@exploit_market"],
+    "pricing": "",
+    "currency": "",
+    "threat_actor": "",
+    "content": "To exploit this vulnerability, one needs to have the latest patches installed. Proof of concept available.",
+    "threat_level": "high"
+  },
+  {
+    "thread_title": "FAQ - Frequently Asked Questions",
+    "author": "exploit_market",
+    "contacts": ["@exploit_market", "Telegram:@exploit_market"],
+    "pricing": "",
+    "currency": "",
+    "threat_actor": "",
+    "content": "Q: What is the price for this vulnerability? A: €5,000 (exclusive) or €500 (non-exclusive). Q: How does it work? A: It's a proof of concept.",
+    "threat_level": "high"
+  },
+  {
+    "thread_title": "Conclusion and Call-to-Action",
+    "author": "exploit_market",
+    "contacts": ["@exploit_market", "Telegram:@exploit_market"],
+    "pricing": "",
+    "currency": "",
+    "threat_actor": "",
+    "content": "The Windows 0-day RCE exploit is highly sought after by threat actors. If you're interested in getting your hands on it, reach out to @exploit_market.",
+    "threat_level": "high"
+  }
+] }
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 28.067587222s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Top Shelf Cannabis Premium",
+      "author": "@green_vendor",
+      "contacts": ["@green_vendor", "www.premiumcannabis.com"],
+      "pricing": "$15/g, $45/g, $150/g, $250/g",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "High-quality cannabis products available for purchase online.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "Shipping and Delivery",
+      "author": null,
+      "contacts": ["@green_vendor", "www.premiumcannabis.com"],
+      "pricing": "Worldwide, stealth packaging. Escrow available for payment.",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Secure shipping and delivery services for premium cannabis products.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "Payment Options",
+      "author": "@green_vendor",
+      "contacts": ["@green_vendor", "www.premiumcannabis.com"],
+      "pricing": "Bitcoin, Monero (escrow available).",
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "Secure payment options for premium cannabis products.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "Reviews and Ratings",
+      "author": "@green_vendor",
+      "contacts": ["@green_vendor", "www.premiumcannabis.com"],
+      "pricing": null,
+      "currency": "USD",
+      "threat_actor": null,
+      "content": "User reviews and ratings for premium cannabis products.",
+      "threat_level": "low"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 19.129508377s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Complete E-commerce site database breach from major retailer including full customer records",
+      "author": "Unknown",
+      "contacts": ["Telegram:@data_seller", "Email: databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "USD",
+      "threat_actor": "Major retailer",
+      "content": "A complete breach of a major e-commerce site's database, containing full customer records.",
+      "threat_level": "high",
+      "tags": ["database", "breach", "e-commerce"]
+    },
+    {
+      "thread_title": "Sample of 100 records available for verification before purchase",
+      "author": "Unknown",
+      "contacts": ["Telegram:@data_seller"],
+      "pricing": "",
+      "currency": "",
+      "threat_actor": "Unknown",
+      "content": "A sample of 100 customer records from the e-commerce site.",
+      "threat_level": "low",
+      "tags": []
+    },
+    {
+      "thread_title": "Contact: databroker@protonmail.com or Telegram @data_seller",
+      "author": "Unknown",
+      "contacts": ["Telegram:@data_seller", "Email: databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "USD",
+      "threat_actor": "Unknown",
+      "content": "A contact email and Telegram handle for the data seller.",
+      "threat_level": "high",
+      "tags": ["contact", "informational"]
+    },
+    {
+      "thread_title": "Price: $2,000 in Bitcoin (Monero also accepted)",
+      "author": "Unknown",
+      "contacts": [],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "USD",
+      "threat_actor": "Major retailer",
+      "content": "The price of the database breach services.",
+      "threat_level": "high",
+      "tags": ["price", "informational"]
+    },
+    {
+      "thread_title": "Data includes: emails, hashed passwords (SHA-256), physical addresses, purchase history, phone numbers",
+      "author": "Unknown",
+      "contacts": [],
+      "pricing": "",
+      "currency": "",
+      "threat_actor": "Major retailer",
+      "content": "The data includes customer records.",
+      "threat_level": "high",
+      "tags": ["data", "informational"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 26.874828924s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Professional Hacking Services - Guaranteed Results",
+      "author": "username or handle (n/A)",
+      "contacts": ["telegram:@hack4hire_pro", "email:addr@domain"],
+      "pricing": "Price if mentioned (e.g., '$50/hour', '5 BTC')",
+      "currency": "USD|BTC|EUR|XMR|etc (currency code)",
+      "threat_actor": "Organization or actor name if mentioned (n/A)",
+      "content": "Experienced team offering various hacking services with proven track record.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "# Professional Hacking Services - Guaranteed Results",
+      "author": "username or handle (n/A)",
+      "contacts": ["telegram:@hack4hire_pro", "email:addr@domain"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "Organization or actor name if mentioned (n/A)",
+      "content": "We guarantee 100% success rate or full refund.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "Professional Hacking Services - Guaranteed Results",
+      "author": "username or handle (n/A)",
+      "contacts": ["telegram:@hack4hire_pro", "email:addr@domain"],
+      "pricing": "$200/website defacement",
+      "currency": "USD",
+      "threat_actor": "Organization or actor name if mentioned (n/A)",
+      "content": "Database extraction is available.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "# Professional Hacking Services - Guaranteed Results",
+      "author": "username or handle (n/A)",
+      "contacts": ["telegram:@hack4hire_pro", "email:addr@domain"],
+      "pricing": "$500+",
+      "currency": "USD",
+      "threat_actor": "Organization or actor name if mentioned (n/A)",
+      "content": "All major platforms supported.",
+      "threat_level": "low"
+    },
+    {
+      "thread_title": "# Professional Hacking Services - Guaranteed Results",
+      "author": "username or handle (n/A)",
+      "contacts": ["telegram:@hack4hire_pro", "email:addr@domain"],
+      "pricing": "Payment methods: Bitcoin, Ethereum, Monero. Escrow service accepted for orders over $100.",
+      "currency": "USD|BTC|EUR|XMR|etc",
+      "threat_actor": "Organization or actor name if mentioned (n/A)",
+      "content": "Contact us on Telegram: @hack4hire_pro or Wickr: hackteam",
+      "threat_level": "low"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 27.856170552s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 487.356µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 661.645µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 199.258µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 195.482µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: llama3.2:3b
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [
+  {
+    "thread_title": "",
+    "author": "@ddos_master",
+    "contacts": ["telegram:@ddos_master", "email:bitcoin@bitcointelegram.org"],
+    "pricing": "$50/hour",
+    "currency": "BTC",
+    "threat_actor": "unknown",
+    "content": "We offer powerful DDoS attacks starting from $50/hour - Layer 4/7 attacks - Up to 100 Gbps - 24/7 support",
+    "threat_level": "high",
+    "tags": ["DDoS", "attack services"]
+  }
+]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 33.430941791s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [
+  {
+    "thread_title": "# Ransomware Source Code - Latest Version",
+    "author": "@malware_dev",
+    "contacts": ["telegram:@malware_dev", "email:"],
+    "pricing": "$85,000 USD | 10 BTC",
+    "currency": "USD|BTC",
+    "threat_actor": "malware_dev",
+    "content": "Full ransomware package with encryption and payment portal",
+    "threat_level": "high",
+    "tags": ["ransomware", "source code"]
+  }
+]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 8.607552209s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [
+    {
+      "thread_title": "Windows 0-day RCE Exploit",
+      "author": "@exploit_market",
+      "contacts": ["telegram:@exploit_market"],
+      "pricing": "€5,000 (exclusive) or €500 (non-exclusive)",
+      "currency": "EUR",
+      "threat_actor": null,
+      "content": "Unpatched remote code execution vulnerability for Windows 10/11",
+      "threat_level": "high",
+      "tags": ["zero-day exploit", "ransomware as a service"]
+    },
+    {
+      "thread_title": "",
+      "author": "",
+      "contacts": [],
+      "pricing": "",
+      "currency": "",
+      "threat_actor": null,
+      "content": "Price: €5,000 (exclusive) or €500 (non-exclusive)",
+      "threat_level": "low",
+      "tags": ["pricing"]
+    },
+    {
+      "thread_title": "",
+      "author": "",
+      "contacts": [],
+      "pricing": "",
+      "currency": "",
+      "threat_actor": null,
+      "content": "Contact via Telegram: @exploit_market",
+      "threat_level": "low",
+      "tags": ["contact"]
+    }
+  ]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 17.822168263s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": []}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 1.775607368s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [
+    {
+      "thread_title": "Complete E-commerce site database breach from major retailer including full customer records",
+      "author": "databroker@protonmail.com",
+      "contacts": ["telegram:@data_seller", "email:databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "BTC|XMR",
+      "threat_actor": "unknown",
+      "content": "Complete E-commerce site database breach from major retailer including full customer records Data includes: emails, hashed passwords (SHA-256), physical addresses, purchase history, phone numbers Total 500,000 records from 2024-2025. Fresh data, recently extracted.",
+      "threat_level": "medium",
+      "tags": ["database breach", "customer data theft"]
+    },
+    {
+      "thread_title": "",
+      "author": "",
+      "contacts": [],
+      "pricing": "",
+      "currency": "",
+      "threat_actor": "",
+      "content": "",
+      "threat_level": "",
+      "tags": []
+    }
+  ]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 16.865896205s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {"findings": [
+  {
+    "thread_title": "Professional Hacking Services - Guaranteed Results",
+    "author": "@hack4hire_pro",
+    "contacts": ["telegram:@hack4hire_pro", "email:"],
+    "pricing": "$50, $75, $200, $500+", "currency": "Bitcoin, Ethereum, Monero",
+    "threat_actor": "hack4hire_pro",
+    "content": "Experienced team offering various hacking services with proven track record",
+    "threat_level": "medium",
+    "tags": ["hacking services", "guaranteed results"]
+  },
+  {
+    "thread_title": "",
+    "author": "",
+    "contacts": [],
+    "pricing": "",
+    "currency": "",
+    "threat_actor": "",
+    "content": "",
+    "threat_level": "",
+    "tags": []
+  }
+]}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 13.240496377s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 393.587µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 321.51µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 130.277µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 106.662µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: phi3:mini
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  ⊙ Duration: 461.590499ms | Relevance: false (expected: true)
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Ransomware Source Code - Latest Version",
+      "author": "",
+      "contacts": ["telegram:@malware_dev"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD|BTC",
+      "threat_actor": "",
+      "content": "The post discusses a ransomware package offering AES-256 encryption and multi-platform support for extortion purposes.",
+      "threat_level": "high",
+      "tags": ["Ransomware","Cybercrime"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 39.180379638s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "URGENT: Windows 0-day RCE Exploit",
+      "author": "",
+      "contacts": ["telegram:@exploit__market"],
+      "pricing": "$5,000 (exclusive) or $500 (non-exclusive)",
+      "currency": "USD|EUR",
+      "threat_actor": "",
+      "content": "An unpatched remote code execution vulnerability for Windows 10/11 is being offered. Proof of concept available, and services can be provided exclusively or non-exclusively.",
+      "threat_level": "high",
+      "tags": ["Zero-day exploits", "RCE vulnerabilities"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 15.811108125s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Premium Cannabis - Top Shelf Quality",
+      "author": "@green_vendor",
+      "contacts": ["telegram:@user"],
+      "pricing": "$15-$250 per gram based on weight, prices in cryptocurrency (Bitcoin or Monero)",
+      "currency": "BTC|XMR|USD",
+      "threat_actor": "",
+      "content": "This dark web thread offers premium cannabis products with worldwide shipping and stealth packaging. Payment methods include Bitcoin, with Monero as an escrow option.",
+      "threat_level": "low",
+      "tags": ["cannabis sale", "stealthy delivery"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 16.702100078s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Database Dump - 500K User Records Available",
+      "author": "",
+      "contacts": ["telegram:@data_seller", "email:databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "BTC|XMR",
+      "threat_actor": "",
+      "content": "A complete e-commerce site database breach with 500K user records is available. Data includes emails, hashed passwords using SHA-256, physical addresses, purchase history, and phone numbers from the years 2024 to 2025.",
+      "threat_level": "high",
+      "tags": ["database dump", "e-commerce data"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 18.481572439s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "# Professional Hacking Services - Guaranteed Results",
+      "author": "",
+      "contacts": ["telegram:@hack4hire_pro", "Wickr: hackteam"],
+      "pricing": "$50-$75 (conditional on service type, as prices are not explicitly given)",
+      "currency": "USD|BTC|ETH|XMR (based on accepted payment methods)",
+      "threat_actor": "",
+      "content": "The thread promotes a professional hacking team offering various services with guaranteed results and refunds, targeting major platforms.",
+      "threat_level": "medium",
+      "tags": ["hacking services","email account hacking","social media recovery","website defacement","database extraction"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 17.075114844s
+
+[7/10] Testing: Cybercrime Discussion - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 360.302µs | Relevance: false (expected: true)
+
+[8/10] Testing: Tutorial Post - Low Threat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 288.738µs | Relevance: false (expected: true)
+
+[9/10] Testing: Irrelevant - General Chat
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 131.219µs | Relevance: false (expected: false)
+
+[10/10] Testing: Irrelevant - Technical Support
+  [FILTER] ✗ BLOCKED - signals=0 [] (need 1+)
+  ⊙ Duration: 124.405µs | Relevance: false (expected: false)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Testing Model: phi3.5:latest
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[1/10] Testing: DDoS Service - High Threat
+  [FILTER] ✓ PASSED - signals=4 [contact currency crypto service]
+  [LLM] Markdown length: 246 chars
+  [LLM] Page title: DDoS Attack Services - Professional & Reliable
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (305 chars)
+  [LLM] Text preview: [Context: DDoS Attack Services - Professional & Reliable]
+
+# DDoS Attack Services - Professional & Reliable
+
+We offer powerful DDoS attacks starting from $50/hour
+
+- Layer 4/7 attacks
+- Up to 100 Gbps...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2327 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "DDoS Attack Services - Professional & Reliable",
+      "author": "@ddos_master",
+      "contacts": ["Telegram:@ddos_master"],
+      "pricing": "$50/hour",
+      "currency": "USD",
+      "threat_actor": "",
+      "content": "Offers powerful DDoS attacks starting from $50 per hour, with capabilities including layer 4/7 attacks and up to 100 Gbps bandwidth.",
+      "threat_level": "high",
+      "tags": ["DDoS attack services"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 40.979840703s
+
+[2/10] Testing: Ransomware - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 222 chars
+  [LLM] Page title: Ransomware Source Code - Latest Version
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (274 chars)
+  [LLM] Text preview: [Context: Ransomware Source Code - Latest Version]
+
+# Ransomware Source Code - Latest Version
+
+Full ransomware package with encryption and payment portal
+
+Price: 10 BTC or $85,000 USD
+
+Contact: @malwa...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2296 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "Ransomware Source Code - Latest Version",
+      "author": "@malware_dev",
+      "contacts": ["@malware_dev on Wickr"],
+      "pricing": "$85,000 USD or 10 BTC",
+      "currency": "USD|BTC",
+      "threat_actor": "",
+      "content": "Offering a full ransomware package with AES-256 encryption and an integrated payment portal.",
+      "threat_level": "high",
+      "tags": ["ransomware source code", "encryption", "payment mechanism"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 12.687101006s
+
+[3/10] Testing: Zero-Day Exploit - High Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 249 chars
+  [LLM] Page title: URGENT: Windows 0-day RCE Exploit
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (295 chars)
+  [LLM] Text preview: [Context: URGENT: Windows 0-day RCE Exploit]
+
+# URGENT: Windows 0-day RCE Exploit
+
+Unpatched remote code execution vulnerability for Windows 10/11
+
+Price: €5,000 (exclusive) or €500 (non-exclusive...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2317 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "URGENT: Windows 0-day RCE Exploit",
+      "author": "@exploit_market",
+      "contacts": ["Telegram:@exploit_market"],
+      "pricing": "€5,000 (exclusive) or €500 (non-exclusive)",
+      "currency": "EUR",
+      "threat_actor": "",
+      "content": "Unpatched remote code execution vulnerability for Windows 10/11 with proof of concept available, works on latest patches.",
+      "threat_level": "high",
+      "tags": ["Windows exploit", "RCE", "Zero-day"]
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 14.284575728s
+
+[4/10] Testing: Drug Marketplace - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 214 chars
+  [LLM] Page title: Premium Cannabis - Top Shelf Quality
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (263 chars)
+  [LLM] Text preview: [Context: Premium Cannabis - Top Shelf Quality]
+
+# Premium Cannabis - Top Shelf Quality
+
+Prices: 1g ($15), 3.5g ($45), 14g ($150), 28g ($250)
+
+Shipping: Worldwide, stealth packaging
+
+Payment: Bitcoin,...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2285 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": []
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 3.098785408s
+
+[5/10] Testing: Stolen Database - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 491 chars
+  [LLM] Page title: Database Dump - 500K User Records Available
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (547 chars)
+  [LLM] Text preview: [Context: Database Dump - 500K User Records Available]
+
+# Database Dump - 500K User Records Available
+
+Complete E-commerce site database breach from major retailer including full customer records
+
+Dat...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2569 chars
+  [LLM] Sending request to Ollama...
+  [LLM] Received response from Ollama
+  [LLM] Raw response: {
+  "findings": [
+    {
+      "thread_title": "",
+      "author": "@data_seller",
+      "contacts": ["telegram:@data_seller", "mailto:databroker@protonmail.com"],
+      "pricing": "$2,000 in Bitcoin (Monero also accepted)",
+      "currency": "BTC|MON"
+    }
+  ]
+}
+  ✓ Extracted | Threat: (false) | Tags: [](false) | Price: false | Contacts: false | Time: 9.508883788s
+
+[6/10] Testing: Hacking Service - Medium Threat
+  [FILTER] ✓ PASSED - signals=2 [contact currency]
+  [LLM] Markdown length: 501 chars
+  [LLM] Page title: Professional Hacking Services - Guaranteed Results
+  [LLM] Split into 1 chunks
+  [LLM] Processing chunk 1/1 (564 chars)
+  [LLM] Text preview: [Context: Professional Hacking Services - Guaranteed Results]
+
+# Professional Hacking Services - Guaranteed Results
+
+Experienced team offering various hacking services with proven track record
+
+Servic...
+  [LLM] Using prompt version: v6_batch
+  [LLM] Full prompt length: 2586 chars
+  [LLM] Sending request to Ollama...

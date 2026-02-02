@@ -42,13 +42,17 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 		CREATE TABLE IF NOT EXISTS %s (
 			url String,
 			extracted_at DateTime,
-			thread_title String,
-			author String,
+			item_type String,
+			title String,
+			vendor String,
 			contacts Array(String),
-			pricing String,
-			content String,
+			price String,
+			currency String,
+			description String,
 			threat_level String,
-			tags Array(String)
+			service_type Array(String),
+			source_chunk String,
+			confidence String
 		) ENGINE = MergeTree()
 		ORDER BY extracted_at
 	`, tableName)
@@ -57,29 +61,66 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 		return err
 	}
 
-	// Try to add tags column if it doesn't exist (for existing tables)
-	alterQuery := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS tags Array(String)`, tableName)
-	_ = s.conn.Exec(ctx, alterQuery) // Ignore error if column exists
-
 	return nil
 }
 
 // Insert inserts a single extracted record
 func (s *Store) Insert(ctx context.Context, tableName string, data *LLMExtracted) error {
 	query := fmt.Sprintf(`
-		INSERT INTO %s (url, extracted_at, thread_title, author, contacts, pricing, content, threat_level, tags)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, tableName)
 
 	return s.conn.Exec(ctx, query,
 		data.URL,
 		data.ExtractedAt,
-		data.ThreadTitle,
-		data.Author,
+		data.ItemType,
+		data.Title,
+		data.Vendor,
 		data.Contacts,
-		data.Pricing,
-		data.Content,
+		data.Price,
+		data.Currency,
+		data.Description,
 		data.ThreatLevel,
-		data.Tags,
+		data.ServiceType,
+		data.SourceChunk,
+		data.Confidence,
 	)
+}
+
+// InsertBatch inserts multiple extracted records in a single batch
+func (s *Store) InsertBatch(ctx context.Context, tableName string, data []LLMExtracted) error {
+	if len(data) == 0 {
+		return nil
+	}
+
+	batch, err := s.conn.PrepareBatch(ctx, fmt.Sprintf(`
+		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence)
+	`, tableName))
+	if err != nil {
+		return fmt.Errorf("prepare batch: %w", err)
+	}
+
+	for _, item := range data {
+		err = batch.Append(
+			item.URL,
+			item.ExtractedAt,
+			item.ItemType,
+			item.Title,
+			item.Vendor,
+			item.Contacts,
+			item.Price,
+			item.Currency,
+			item.Description,
+			item.ThreatLevel,
+			item.ServiceType,
+			item.SourceChunk,
+			item.Confidence,
+		)
+		if err != nil {
+			return fmt.Errorf("append to batch: %w", err)
+		}
+	}
+
+	return batch.Send()
 }

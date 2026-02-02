@@ -143,13 +143,21 @@ func main() {
 			fmt.Printf("  Expected: %s (%s)\n", strings.ToUpper(tc.ExpectedThreat), tc.Reasoning)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			result, err := service.Parse(ctx, "http://test.onion", tc.HTML)
+			findings, err := service.ParseBatch(ctx, "http://test.onion", tc.HTML, "")
 			cancel()
 
 			if err != nil {
 				fmt.Printf("  ⚠️  Error: %v\n\n", err)
 				continue
 			}
+
+			if len(findings) == 0 {
+				fmt.Printf("  ⚠️  No findings extracted\n\n")
+				continue
+			}
+
+			// Use first finding
+			result := findings[0]
 
 			if result != nil {
 				actualThreat := strings.ToLower(result.ThreatLevel)

@@ -113,3 +113,22 @@ func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (
 	return body, nil
 }
 
+// EnsureTable creates the raw table if it doesn't exist
+func (s *ClickHouseStore) EnsureTable(ctx context.Context, tableName string) error {
+	query := fmt.Sprintf(`
+		CREATE TABLE IF NOT EXISTS %s (
+			url String,
+			scraped_at DateTime,
+			http_status UInt16,
+			html_body String CODEC(ZSTD(1))
+		) ENGINE = MergeTree
+		ORDER BY (scraped_at, url)
+		SETTINGS index_granularity = 8192
+	`, tableName)
+	
+	if err := s.conn.Exec(ctx, query); err != nil {
+		return fmt.Errorf("failed to create table %s: %w", tableName, err)
+	}
+	
+	return nil
+}

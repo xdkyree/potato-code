@@ -1,0 +1,4 @@
+2026/01/26 17:27:13 === Batch Findings Extraction Test ===
+
+2026/01/26 17:27:43 connect to ClickHouse LLM: ping ClickHouse: failed to query server hello: failed to query server hello info: sendQuery: Post "http://maciej:***@rhodos.ewi.tudelft.nl:8123?client_protocol_version=54460&database=maciej&default_format=Native&max_execution_time=34": clickhouse: acquire conn timeout. you can increase the number of max open conn or the dial timeout
+exit status 1
