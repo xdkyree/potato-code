@@ -63,6 +63,11 @@ func (c *Client) Close() error {
 	return c.redis.Close()
 }
 
+// GetRedisClient returns the underlying Redis client for direct operations
+func (c *Client) GetRedisClient() *redis.Client {
+	return c.redis
+}
+
 // Push adds an item to a queue (right push for FIFO)
 func (c *Client) Push(queueName string, data interface{}) error {
 	jsonData, err := json.Marshal(data)

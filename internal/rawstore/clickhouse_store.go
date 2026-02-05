@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
@@ -18,12 +19,27 @@ func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
 		return nil, fmt.Errorf("invalid clickhouse dsn: %w", err)
 	}
 
+	// Set generous timeouts for remote ClickHouse connections
+	// This is critical for slow/remote servers
+	opts.DialTimeout = 60 * time.Second
+	opts.ConnMaxLifetime = 300 * time.Second
+	opts.MaxOpenConns = 10
+	opts.MaxIdleConns = 5
+	
+	// Enable compression for network transfer (critical for remote servers!)
+	// This can reduce data transfer by 10-100x for HTML content
+	opts.Compression = &clickhouse.Compression{
+		Method: clickhouse.CompressionLZ4,
+	}
+
 	conn, err := clickhouse.Open(opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open clickhouse connection: %w", err)
 	}
 
-	ctx := clickhouse.Context(context.Background(), clickhouse.WithSettings(map[string]interface{}{}))
+	ctx := clickhouse.Context(context.Background(), clickhouse.WithSettings(map[string]interface{}{
+		"max_execution_time": 300,
+	}))
 	if err := conn.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ping clickhouse: %w", err)
 	}
@@ -46,6 +62,11 @@ func (s *ClickHouseStore) InsertBatch(ctx context.Context, tableName string, dat
 	if val.Len() == 0 {
 		return nil
 	}
+
+	// Add ClickHouse-specific settings to context for longer execution time
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(map[string]interface{}{
+		"max_execution_time": 300,
+	}))
 
 	// 2. Prepare the batch
 	// "INSERT INTO table" allows AppendStruct to match fields automatically via `ch` tags
@@ -111,6 +132,17 @@ func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (
 	}
 	
 	return body, nil
+}
+
+// EnsureDatabase creates the database if it doesn't exist
+func (s *ClickHouseStore) EnsureDatabase(ctx context.Context, dbName string) error {
+	query := fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", dbName)
+	
+	if err := s.conn.Exec(ctx, query); err != nil {
+		return fmt.Errorf("failed to create database %s: %w", dbName, err)
+	}
+	
+	return nil
 }
 
 // EnsureTable creates the raw table if it doesn't exist

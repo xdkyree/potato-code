@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
+	"github.com/kyree/darkweb-intel-pipeline/internal/solver"
 )
 
 var (
@@ -395,6 +396,60 @@ func (s *Service) fetchPage(url string) (string, error) {
 	return body, err
 }
 
+// fetchWithQueueBypass uses the headless browser solver to bypass access queues
+func (s *Service) fetchWithQueueBypass(targetURL, userAgent string) (string, error) {
+	// Call solver to get valid cookies
+	cookies, err := solver.GetCookiesViaBrowser(
+		targetURL,
+		"socks5://127.0.0.1:9050", // Tor SOCKS5 proxy
+		userAgent,
+	)
+	if err != nil {
+		return "", fmt.Errorf("solver failed: %w", err)
+	}
+
+	log.Printf("✅ Solver extracted %d cookies for %s", len(cookies), targetURL)
+
+	// Update cookie jar with solved cookies
+	parsedURL, err := url.Parse(targetURL)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse URL: %w", err)
+	}
+
+	if s.httpClient.Jar != nil {
+		s.httpClient.Jar.SetCookies(parsedURL, cookies)
+	} else {
+		log.Printf("⚠️  Warning: HTTP client has no cookie jar, cookies not persisted")
+	}
+
+	// Retry the request with the new cookies
+	req, err := http.NewRequest("GET", targetURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("retry request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read retry response: %w", err)
+	}
+
+	bodyStr := string(body)
+
+	// Double-check we actually bypassed the queue
+	if solver.IsAccessQueue(bodyStr) {
+		return "", fmt.Errorf("still seeing queue after solver - may need manual intervention")
+	}
+
+	return bodyStr, nil
+}
+
 // fetchPageWithStatus fetches a page via Tor and returns body, status code, and error
 func (s *Service) fetchPageWithStatus(url string) (string, int, error) {
 	req, err := http.NewRequest("GET", url, nil)
@@ -402,7 +457,8 @@ func (s *Service) fetchPageWithStatus(url string) (string, int, error) {
 		return "", 0, err
 	}
 
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
+	userAgent := "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0"
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
@@ -415,8 +471,25 @@ func (s *Service) fetchPageWithStatus(url string) (string, int, error) {
 		return "", resp.StatusCode, err
 	}
 
+	bodyStr := string(body)
+
+	// Check for access queue and bypass if detected
+	if solver.IsAccessQueue(bodyStr) {
+		log.Printf("🛑 Access Queue detected for %s - launching headless solver", url)
+		
+		// Use solver to bypass the queue
+		bypassedBody, err := s.fetchWithQueueBypass(url, userAgent)
+		if err != nil {
+			log.Printf("❌ Solver failed for %s: %v", url, err)
+			return bodyStr, resp.StatusCode, nil // Return original body on solver failure
+		}
+		
+		log.Printf("✅ Successfully bypassed queue for %s", url)
+		return bypassedBody, 200, nil
+	}
+
 	// Return body even for non-200 status codes (let caller decide)
-	return string(body), resp.StatusCode, nil
+	return bodyStr, resp.StatusCode, nil
 }
 
 // extractLinks finds all valid links in HTML

@@ -2,12 +2,15 @@ package torhttp
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"time"
 
 	"golang.org/x/net/proxy"
+	"golang.org/x/net/publicsuffix"
 )
 
 // ClientConfig holds configuration for creating a Tor HTTP client.
@@ -40,6 +43,11 @@ func NewTorHTTPClient(cfg ClientConfig) (*http.Client, error) {
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return contextDialer.DialContext(ctx, network, addr)
 		},
+		// TLS Config: Skip certificate verification for .onion sites
+		// Hidden services often use self-signed certificates
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+		},
 		// Security: disable keep-alives for better anonymity
 		DisableKeepAlives: true,
 		// Reasonable timeouts to prevent hung connections
@@ -56,6 +64,15 @@ func NewTorHTTPClient(cfg ClientConfig) (*http.Client, error) {
 			return http.ErrUseLastResponse
 		},
 	}
+
+	// Add cookie jar for session management and queue bypass
+	jar, err := cookiejar.New(&cookiejar.Options{
+		PublicSuffixList: publicsuffix.List,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cookie jar: %w", err)
+	}
+	client.Jar = jar
 
 	return client, nil
 }

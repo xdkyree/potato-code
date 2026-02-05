@@ -18,6 +18,35 @@ services:
       timeout: 5s
       retries: 5
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: clickhouse
+    restart: unless-stopped
+    networks:
+      - data-network
+    ports:
+      - "8123:8123"  # HTTP interface
+      - "9000:9000"  # Native interface
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse-config:/etc/clickhouse-server/config.d
+      - ./clickhouse-config/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    environment:
+      - CLICKHOUSE_DB=darkweb
+      - CLICKHOUSE_USER=darkweb
+      - CLICKHOUSE_PASSWORD=darkweb_secure_pass
+      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "darkweb", "--password", "darkweb_secure_pass", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   redis-insight:
     image: redis/redisinsight:latest
     container_name: redis-gui
@@ -59,16 +88,22 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+        restart: true
+      clickhouse:
+        condition: service_healthy
     networks:
       - tor-network
       - queue-network
+      - data-network
     volumes:
       - ./data:/app/data
     environment:
       - TOR_SOCKS_HOST=tor
       - TOR_SOCKS_PORT=9050
       - REDIS_URL=redis://redis:6379
-      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
+      # Use local ClickHouse by default, can override with remote DSN
+      - CLICKHOUSE_DSN=${CLICKHOUSE_DSN:-http://darkweb:darkweb_secure_pass@clickhouse:8123?database=darkweb&max_execution_time=300&dial_timeout=60s&read_timeout=120s}
+      - WAIT_FOR_SEEDER=true
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -78,50 +113,75 @@ services:
     deploy:
       replicas: 1
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    restart: unless-stopped
-    networks:
-      - llm-network
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama-data:/root/.ollama
-    deploy:
-      resources:
-        limits:
-          memory: 6G
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: ollama
+  #   restart: unless-stopped
+  #   networks:
+  #     - llm-network
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama-data:/root/.ollama
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 6G
+  #   healthcheck:
+  #     test: ["CMD", "ollama", "list"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 3
+  #     start_period: 60s
 
-  llmparser:
+  # llmparser:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.llmparser
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #     ollama:
+  #       condition: service_healthy
+  #     clickhouse:
+  #       condition: service_healthy
+  #   networks:
+  #     - queue-network
+  #     - llm-network
+  #     - data-network
+  #   environment:
+  #     - REDIS_URL=redis://redis:6379
+  #     - OLLAMA_URL=http://ollama:11434
+  #     - OLLAMA_MODEL=qwen2.5:3b
+  #     - CLICKHOUSE_DSN=${CLICKHOUSE_DSN:-http://darkweb:darkweb_secure_pass@clickhouse:8123?database=darkweb}
+  #     - CLICKHOUSE_LLM_TABLE=llm_extracted
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   read_only: true
+  #   tmpfs:
+  #     - /tmp:noexec,nosuid,size=100m
+  #   restart: unless-stopped
+  #   deploy:
+  #     replicas: 1
+
+  seeder:
     build:
       context: .
-      dockerfile: Dockerfile.llmparser
+      dockerfile: Dockerfile.seeder
     depends_on:
+      tor:
+        condition: service_healthy
       redis:
         condition: service_healthy
-      ollama:
-        condition: service_healthy
+        restart: true
     networks:
+      - tor-network
       - queue-network
-      - llm-network
     environment:
+      - TOR_SOCKS_HOST=tor
+      - TOR_SOCKS_PORT=9050
       - REDIS_URL=redis://redis:6379
-      - OLLAMA_URL=http://ollama:11434
-      - OLLAMA_MODEL=qwen2.5:3b
-      - CLICKHOUSE_DSN=http://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:8123?database=maciej
-      - CLICKHOUSE_LLM_TABLE=llm_extracted
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp:noexec,nosuid,size=100m
+      - SEEDER_INTERVAL=1h
     restart: unless-stopped
     deploy:
       replicas: 1
@@ -133,8 +193,11 @@ networks:
     driver: bridge
   llm-network:
     driver: bridge
+  data-network:
+    driver: bridge
 
 volumes:
   redis-data:
   redis-insight-data:
-  ollama-data:
+  clickhouse-data:
+  # ollama-data:

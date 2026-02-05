@@ -1,0 +1,38 @@
+# Seeder Service
+
+FROM golang:1.24-alpine AS builder
+
+WORKDIR /build
+
+# Install dependencies
+RUN apk add --no-cache git
+
+# Copy go mod files first for caching
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build the seeder binary
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /seeder cmd/seeder/main.go
+
+# Final stage
+FROM alpine:3.19
+
+# Create non-root user
+RUN adduser -D -u 1000 seeder
+
+WORKDIR /app
+
+# Copy binary from builder
+COPY --from=builder /seeder /app/seeder
+
+# Set ownership
+RUN chown -R seeder:seeder /app
+
+# Switch to non-root user
+USER seeder
+
+# Run
+CMD ["./seeder"]

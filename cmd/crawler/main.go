@@ -33,15 +33,48 @@ func main() {
 
 	tableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 
-	// 1. Connect to Redis queue
-	queueClient, err := queue.NewClient(redisURL)
-	if err != nil {
-		log.Fatalf("Failed to connect to Redis: %v", err)
+// 1. Connect to Redis queue with retry logic
+var queueClient *queue.Client
+maxRetries := 10
+retryDelay := 2 * time.Second
+
+for i := 0; i < maxRetries; i++ {
+var err error
+queueClient, err = queue.NewClient(redisURL)
+if err == nil {
+break
+}
+
+if i < maxRetries-1 {
+log.Printf("Failed to connect to Redis (attempt %d/%d): %v", i+1, maxRetries, err)
+log.Printf("Retrying in %v...", retryDelay)
+time.Sleep(retryDelay)
+retryDelay *= 2 // Exponential backoff
+} else {
+log.Fatalf("Failed to connect to Redis after %d attempts: %v", maxRetries, err)
+}
 	}
 	defer queueClient.Close()
 
-	// 2. Create Tor HTTP client
-	torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
+// 1.5. Wait for seeder to be ready (optional: can be disabled with env var)
+waitForSeeder := config.GetEnv("WAIT_FOR_SEEDER", "true")
+if waitForSeeder == "true" {
+log.Println("Waiting for seeder to complete first cycle...")
+// Get direct Redis client from queue client to check key
+redisClient := queueClient.GetRedisClient()
+for {
+val, err := redisClient.Get(ctx, "seeder:ready").Result()
+if err == nil && val == "1" {
+log.Println("✓ Seeder is ready, starting crawler...")
+break
+}
+log.Println("  Seeder not ready yet, waiting 5 seconds...")
+time.Sleep(5 * time.Second)
+}
+}
+
+// 2. Create Tor HTTP client
+torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		SocksHost: torHost,
 		SocksPort: torPort,
 		UserAgent: "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0",
@@ -68,6 +101,26 @@ func main() {
 	// Ensure we close the connection when the worker stops
 	defer store.Close()
 
+	// 4.5. Ensure database exists
+	log.Printf("Ensuring ClickHouse database 'darkweb' exists...")
+	dbCtx, dbCancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := store.EnsureDatabase(dbCtx, "darkweb"); err != nil {
+		dbCancel()
+		log.Fatalf("Failed to ensure database exists: %v", err)
+	}
+	dbCancel()
+	log.Printf("✓ Database 'darkweb' ready")
+
+	// 4.6. Ensure required tables exist
+	log.Printf("Ensuring ClickHouse table '%s' exists...", tableName)
+	tableCtx, tableCancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := store.EnsureTable(tableCtx, tableName); err != nil {
+		tableCancel()
+		log.Fatalf("Failed to ensure table '%s' exists: %v", tableName, err)
+	}
+	tableCancel()
+	log.Printf("✓ Table '%s' ready", tableName)
+
 	log.Printf("Worker ready. Waiting for URLs to crawl...")
 	log.Printf("Config: max_depth=%d, max_pages=%d, table=%s\n", cfg.MaxDepth, cfg.MaxPages, tableName)
 
@@ -84,15 +137,25 @@ func main() {
 			return
 		}
 		
-		insertCtx, insertCancel := context.WithTimeout(ctx, 30*time.Second)
+		// Calculate total size of batch for debugging
+		totalBytes := 0
+		for _, row := range batchRows {
+			totalBytes += len(row.Body)
+		}
+		log.Printf("Flushing batch: %d rows, ~%d KB total HTML", len(batchRows), totalBytes/1024)
+		
+		insertCtx, insertCancel := context.WithTimeout(ctx, 180*time.Second)
+		startTime := time.Now()
 		err := store.InsertBatch(insertCtx, tableName, batchRows)
+		duration := time.Since(startTime)
 		insertCancel()
 
 		if err != nil {
-			log.Printf("  Error: Failed to insert batch into ClickHouse: %v", err)
+			log.Printf("  Error: Failed to insert batch into ClickHouse after %v: %v", duration, err)
 			// Don't queue URLs if batch insert failed
 		} else {
-			log.Printf("  ✓ Saved batch of %d pages to DB table '%s'", len(batchRows), tableName)
+			log.Printf("  ✓ Saved batch of %d pages to DB table '%s' in %v (%.2f KB/s)", 
+				len(batchRows), tableName, duration, float64(totalBytes)/1024/duration.Seconds())
 			
 			// Now that data is in DB, queue URLs for processing
 			for _, url := range batchURLsToQueue {
