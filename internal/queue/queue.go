@@ -21,11 +21,11 @@ const (
 	QueueRawToLLM         = "queue:raw_to_llm"
 
 	// Retry queues (sorted sets with timestamp as score)
-	RetryURLsToCrawl     = "retry:urls_to_crawl"
-	RetryFilesToExtract  = "retry:files_to_extract"
+	RetryURLsToCrawl      = "retry:urls_to_crawl"
+	RetryFilesToExtract   = "retry:files_to_extract"
 	RetryFilesToTranslate = "retry:files_to_translate"
-	RetryFilesToParse    = "retry:files_to_parse"
-	RetryRawToLLM        = "retry:raw_to_llm"
+	RetryFilesToParse     = "retry:files_to_parse"
+	RetryRawToLLM         = "retry:raw_to_llm"
 
 	// Sets for deduplication
 	SetProcessedURLs   = "set:processed_urls"
@@ -39,9 +39,9 @@ const (
 
 // Retry configuration
 const (
-	MaxRetries         = 5              // Maximum number of retry attempts
-	InitialRetryDelay  = 1 * time.Minute // Initial delay before first retry
-	MaxRetryDelay      = 1 * time.Hour   // Maximum delay between retries
+	MaxRetries        = 5               // Maximum number of retry attempts
+	InitialRetryDelay = 1 * time.Minute // Initial delay before first retry
+	MaxRetryDelay     = 1 * time.Hour   // Maximum delay between retries
 )
 
 // Client wraps Redis client with queue operations
@@ -320,10 +320,10 @@ func mustMarshal(v interface{}) string {
 
 // RetryJob wraps job data with retry metadata
 type RetryJob struct {
-	Data         json.RawMessage `json:"data"`
-	Attempts     int             `json:"attempts"`
-	LastError    string          `json:"last_error,omitempty"`
-	OriginalQueue string         `json:"original_queue"`
+	Data          json.RawMessage `json:"data"`
+	Attempts      int             `json:"attempts"`
+	LastError     string          `json:"last_error,omitempty"`
+	OriginalQueue string          `json:"original_queue"`
 }
 
 // GetRetryAttempts gets the current retry attempt count for an item
@@ -336,7 +336,7 @@ func (c *Client) GetRetryAttempts(retryQueueName, itemKey string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	
+
 	attempts := 0
 	fmt.Sscanf(val, "%d", &attempts)
 	return attempts, nil
@@ -363,7 +363,7 @@ func (c *Client) PushForRetry(retryQueueName string, data interface{}, itemKey s
 	if err != nil {
 		return false, fmt.Errorf("failed to get retry attempts: %w", err)
 	}
-	
+
 	if attempts >= MaxRetries {
 		log.Printf("Max retries (%d) exceeded for %s in %s, discarding", MaxRetries, itemKey, retryQueueName)
 		c.ClearRetryAttempts(retryQueueName, itemKey)

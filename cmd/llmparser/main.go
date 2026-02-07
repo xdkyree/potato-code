@@ -42,17 +42,17 @@ func main() {
 	maxHealthRetries := 5
 	healthCheckDelay := 5 * time.Second
 	var healthCheckErr error
-	
+
 	for i := 0; i < maxHealthRetries; i++ {
 		healthCtx, healthCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		healthCheckErr = llmService.CheckHealth(healthCtx)
 		healthCancel()
-		
+
 		if healthCheckErr == nil {
 			log.Printf("✓ Ollama is accessible and healthy")
 			break
 		}
-		
+
 		if i < maxHealthRetries-1 {
 			log.Printf("⚠ Ollama health check failed (attempt %d/%d): %v", i+1, maxHealthRetries, healthCheckErr)
 			log.Printf("  Retrying in %v... (Check if reverse tunnel is active)", healthCheckDelay)
@@ -214,7 +214,7 @@ func main() {
 
 		if err != nil {
 			log.Printf("  Error parsing with LLM: %v", err)
-			
+
 			// Check if this is a permanent error (irrelevant content)
 			if errors.Is(err, llmparser.ErrIrrelevantContent) {
 				// This is a permanent decision, mark as processed and don't retry

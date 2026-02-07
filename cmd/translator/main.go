@@ -130,11 +130,11 @@ func main() {
 		for _, pr := range parsedRows {
 			// Map parser.ParsedPost -> translator.Post
 			p := translator.Post{
-				ID: pr.PostID,
-				Order: 0,
-				Author: pr.Author,
+				ID:         pr.PostID,
+				Order:      0,
+				Author:     pr.Author,
 				ParsedDate: pr.PostDate,
-				Text: pr.TextContent,
+				Text:       pr.TextContent,
 			}
 			threadsMap[pr.ThreadTitle] = append(threadsMap[pr.ThreadTitle], p)
 			if len(threadsPath[pr.ThreadTitle]) == 0 && len(pr.ForumPath) > 0 {
@@ -148,9 +148,9 @@ func main() {
 		parsedData.ParsedAt = time.Now()
 		for title, posts := range threadsMap {
 			t := translator.Thread{
-				Title: title,
+				Title:     title,
 				ForumPath: threadsPath[title],
-				Posts: posts,
+				Posts:     posts,
 			}
 			parsedData.Threads = append(parsedData.Threads, t)
 		}
@@ -183,9 +183,9 @@ func main() {
 					ForumPath:             thread.ForumPath,
 					Author:                post.Author,
 					PostDate:              post.ParsedDate,
-					TranslatedAt:         translated.TranslatedAt,
+					TranslatedAt:          translated.TranslatedAt,
 					TranslatedTextContent: post.TextTranslated,
-					Attributes:           map[string]string{},
+					Attributes:            map[string]string{},
 				}
 				rows = append(rows, row)
 			}
@@ -209,7 +209,7 @@ func main() {
 				queue.QueueFilesToExtract,
 				queue.SetProcessedFiles,
 				map[string]interface{}{
-					"url":      fileData.URL,
+					"url": fileData.URL,
 				},
 				fileData.URL,
 			)
