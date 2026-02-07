@@ -12,23 +12,46 @@ CREATE TABLE IF NOT EXISTS raw (
     url String,
     scraped_at DateTime DEFAULT now(),
     http_status UInt16,
-    html_body String CODEC(ZSTD(1))
+    html_body String CODEC(ZSTD(1)),
+    markdown_body String CODEC(ZSTD(1))
 ) ENGINE = MergeTree
 ORDER BY (scraped_at, url)
 SETTINGS index_granularity = 8192
 COMMENT 'Raw HTML pages scraped from dark web sites';
 
+-- Hard IOCs table (regex-extracted indicators)
+CREATE TABLE IF NOT EXISTS hard_iocs (
+    url String,
+    extracted_at DateTime DEFAULT now(),
+    crypto_wallets String,
+    emails String,
+    onion_links String,
+    telegram String,
+    ip_addresses String,
+    total_indicators UInt32,
+    should_run_llm Bool
+) ENGINE = MergeTree
+ORDER BY (extracted_at, url)
+SETTINGS index_granularity = 8192
+COMMENT 'Hard indicators (IOCs) extracted via regex from crawled pages';
+
 -- LLM extracted intelligence table (for future use)
 CREATE TABLE IF NOT EXISTS llm_extracted (
     url String,
-    processed_at DateTime DEFAULT now(),
-    threat_type String,
-    confidence Float32,
-    raw_json String,
+    extracted_at DateTime,
+    item_type String,
+    title String,
+    vendor String,
     contacts Array(String),
-    keywords Array(String)
+    price String,
+    currency String,
+    description String,
+    threat_level String,
+    service_type Array(String),
+    source_chunk String,
+    confidence String
 ) ENGINE = MergeTree
-ORDER BY (processed_at, url)
+ORDER BY extracted_at
 SETTINGS index_granularity = 8192
 COMMENT 'LLM-extracted threat intelligence from crawled pages';
 

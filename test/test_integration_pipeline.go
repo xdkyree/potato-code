@@ -1038,17 +1038,17 @@ func (t *IntegrationTest) simulateCrawler(url, htmlContent string) ([]string, er
 		}
 	}
 	
-	// Queue URL for LLM parsing
+	// Queue URL for LLM parsing with priority
 	llmJob := map[string]string{"url": url}
-	err = t.queueClient.Push(queue.QueueRawToLLM, llmJob)
+	_, err = t.queueClient.PushWithPriority(
+		queue.QueueRawToLLM,
+		queue.SetLLMQueued,
+		llmJob,
+		url,
+		50.0, // Default priority for test
+	)
 	if err != nil {
 		return nil, fmt.Errorf("push to LLM queue: %w", err)
-	}
-	
-	// Mark as queued in set
-	_, err = t.queueClient.AddToSet(queue.SetLLMQueued, url)
-	if err != nil {
-		return nil, fmt.Errorf("add to LLM queued set: %w", err)
 	}
 	
 	return discoveredURLs, nil

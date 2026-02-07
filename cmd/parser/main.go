@@ -49,6 +49,15 @@ func main() {
 
 	// Main worker loop
 	for {
+		// Check and move items ready for retry back to main queue
+		movedCount, err := queueClient.PopRetryReady(queue.RetryFilesToParse, queue.QueueFilesToParse)
+		if err != nil {
+			log.Printf("Error checking retry queue: %v", err)
+		}
+		if movedCount > 0 {
+			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+		}
+
 		// Pop URL from parse queue
 		var jobData struct {
 			URL string `json:"url"`
@@ -79,11 +88,31 @@ func main() {
 
 		if err != nil {
 			log.Printf("  Error fetching HTML from DB: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToParse,
+				jobData,
+				jobData.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
 		if len(rawRows) == 0 {
-			log.Printf("  - No raw HTML rows found for %s", jobData.URL)
+			log.Printf("  - No raw HTML rows found for %s (might not be crawled yet)", jobData.URL)
+			// Push to retry queue - data might be available later
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToParse,
+				jobData,
+				jobData.URL, // Use URL as key for tracking attempts
+				"no raw HTML found in database",
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
@@ -94,6 +123,16 @@ func main() {
 		thread, err := parser.AutoExtract(htmlBody, jobData.URL)
 		if err != nil {
 			log.Printf("  Error parsing content: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToParse,
+				jobData,
+				jobData.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 

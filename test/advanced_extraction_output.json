@@ -1,0 +1,59 @@
+{
+  "extracted_at": "2026-02-05T21:18:33.214492715Z",
+  "source_file": "test://sample-ddos-service.onion",
+  "threads": [
+    {
+      "thread_title": "Professional DDoS Service - Layer 7 Attacks",
+      "thread_url": "test://sample-ddos-service.onion",
+      "threat_level": "medium",
+      "hard_iocs": {
+        "crypto_wallets": [
+          {
+            "type": "BTC",
+            "address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+          },
+          {
+            "type": "XMR",
+            "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm"
+          }
+        ],
+        "emails": [
+          "cyberwar@securemail.onion"
+        ],
+        "onion_links": [
+          "7fa6xlti5joarlmkuhjaifa47ukgcwz6tfndgax45ocyn4rixm632jid.onion"
+        ],
+        "telegram": [
+          "@securemail"
+        ],
+        "ip_addresses": [
+          "185.220.101.50:25565"
+        ]
+      }
+    }
+  ],
+  "hard_iocs": {
+    "crypto_wallets": [
+      {
+        "type": "BTC",
+        "address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+      },
+      {
+        "type": "XMR",
+        "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm"
+      }
+    ],
+    "emails": [
+      "cyberwar@securemail.onion"
+    ],
+    "onion_links": [
+      "7fa6xlti5joarlmkuhjaifa47ukgcwz6tfndgax45ocyn4rixm632jid.onion"
+    ],
+    "telegram": [
+      "@securemail"
+    ],
+    "ip_addresses": [
+      "185.220.101.50:25565"
+    ]
+  }
+}

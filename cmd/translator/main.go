@@ -59,6 +59,15 @@ func main() {
 
 	// Main worker loop
 	for {
+		// Check and move items ready for retry back to main queue
+		movedCount, err := queueClient.PopRetryReady(queue.RetryFilesToTranslate, queue.QueueFilesToTranslate)
+		if err != nil {
+			log.Printf("Error checking retry queue: %v", err)
+		}
+		if movedCount > 0 {
+			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+		}
+
 		// Pop URL from translate queue
 		var fileData translator.TranslateJob
 
@@ -87,11 +96,31 @@ func main() {
 		cancelRead()
 		if err != nil {
 			log.Printf("  Error fetching parsed posts from DB: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToTranslate,
+				fileData,
+				fileData.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
 		if len(parsedRows) == 0 {
-			log.Printf("  No parsed posts found for URL: %s", fileData.URL)
+			log.Printf("  No parsed posts found for URL: %s (might not be parsed yet)", fileData.URL)
+			// Push to retry queue - data might be available later
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToTranslate,
+				fileData,
+				fileData.URL, // Use URL as key for tracking attempts
+				"no parsed posts found in database",
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 

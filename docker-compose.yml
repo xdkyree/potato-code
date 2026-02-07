@@ -41,26 +41,26 @@ services:
         soft: 262144
         hard: 262144
     healthcheck:
-      test: ["CMD", "clickhouse-client", "--user", "darkweb", "--password", "darkweb_secure_pass", "--query", "SELECT 1"]
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 30s
 
-  redis-insight:
-    image: redis/redisinsight:latest
-    container_name: redis-gui
-    restart: unless-stopped
-    networks:
-      - queue-network
-    ports:
-      - "5540:5540"
-    volumes:
-      - redis-insight-data:/data
-    depends_on:
-      - redis
-    environment:
-      - REDIS_HOSTS=local:redis:6379
+  # redis-insight:
+  #   image: redis/redisinsight:latest
+  #   container_name: redis-gui
+  #   restart: unless-stopped
+  #   networks:
+  #     - queue-network
+  #   ports:
+  #     - "5540:5540"
+  #   volumes:
+  #     - redis-insight-data:/data
+  #   depends_on:
+  #     - redis
+  #   environment:
+  #     - REDIS_HOSTS=local:redis:6379
 
   tor:
     image: dperson/torproxy:latest
@@ -97,13 +97,32 @@ services:
       - data-network
     volumes:
       - ./data:/app/data
-    environment:
-      - TOR_SOCKS_HOST=tor
-      - TOR_SOCKS_PORT=9050
-      - REDIS_URL=redis://redis:6379
-      # Use local ClickHouse by default, can override with remote DSN
-      - CLICKHOUSE_DSN=${CLICKHOUSE_DSN:-http://darkweb:darkweb_secure_pass@clickhouse:8123?database=darkweb&max_execution_time=300&dial_timeout=60s&read_timeout=120s}
-      - WAIT_FOR_SEEDER=true
+    env_file:
+      - .env
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+
+  extractor:
+    build:
+      context: .
+      dockerfile: Dockerfile.extractor
+    depends_on:
+      redis:
+        condition: service_healthy
+        restart: true
+      clickhouse:
+        condition: service_healthy
+    networks:
+      - queue-network
+      - data-network
+    env_file:
+      - .env
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -134,35 +153,30 @@ services:
   #     retries: 3
   #     start_period: 60s
 
-  # llmparser:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.llmparser
-  #   depends_on:
-  #     redis:
-  #       condition: service_healthy
-  #     ollama:
-  #       condition: service_healthy
-  #     clickhouse:
-  #       condition: service_healthy
-  #   networks:
-  #     - queue-network
-  #     - llm-network
-  #     - data-network
-  #   environment:
-  #     - REDIS_URL=redis://redis:6379
-  #     - OLLAMA_URL=http://ollama:11434
-  #     - OLLAMA_MODEL=qwen2.5:3b
-  #     - CLICKHOUSE_DSN=${CLICKHOUSE_DSN:-http://darkweb:darkweb_secure_pass@clickhouse:8123?database=darkweb}
-  #     - CLICKHOUSE_LLM_TABLE=llm_extracted
-  #   security_opt:
-  #     - no-new-privileges:true
-  #   read_only: true
-  #   tmpfs:
-  #     - /tmp:noexec,nosuid,size=100m
-  #   restart: unless-stopped
-  #   deploy:
-  #     replicas: 1
+  llmparser:
+    build:
+      context: .
+      dockerfile: Dockerfile.llmparser
+    depends_on:
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://localhost:6379
+      - CLICKHOUSE_DSN=http://darkweb:darkweb_secure_pass@localhost:8123?database=darkweb
+      - OLLAMA_URL=http://localhost:11434
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+    restart: unless-stopped
+    deploy:
+      replicas: 1
 
   seeder:
     build:
@@ -177,11 +191,8 @@ services:
     networks:
       - tor-network
       - queue-network
-    environment:
-      - TOR_SOCKS_HOST=tor
-      - TOR_SOCKS_PORT=9050
-      - REDIS_URL=redis://redis:6379
-      - SEEDER_INTERVAL=1h
+    env_file:
+      - .env
     restart: unless-stopped
     deploy:
       replicas: 1
@@ -198,6 +209,6 @@ networks:
 
 volumes:
   redis-data:
-  redis-insight-data:
+  # redis-insight-data:
   clickhouse-data:
   # ollama-data:

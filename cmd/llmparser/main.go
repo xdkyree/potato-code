@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"time"
@@ -17,8 +18,8 @@ func main() {
 
 	// Environment variables
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
-	ollamaURL := config.GetEnv("OLLAMA_URL", "http://ollama:11434")
-	model := config.GetEnv("OLLAMA_MODEL", "qwen3:1.7b")
+	ollamaURL := config.GetEnv("OLLAMA_URL", "http://localhost:11434")
+	model := config.GetEnv("OLLAMA_MODEL", "llama3.2:3b")
 	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
 	if clickhouseDSN == "" {
 		log.Fatal("CLICKHOUSE_DSN environment variable is required")
@@ -32,9 +33,34 @@ func main() {
 	}
 	defer queueClient.Close()
 
-	// Create LLM service
-	llmService := llmparser.NewService(ollamaURL, model)
+	// Create LLM service with Ollama
+	llmService := llmparser.NewOllamaService(ollamaURL, model)
 	log.Printf("Using Ollama at %s with model: %s", ollamaURL, model)
+
+	// Check Ollama health with retries
+	log.Println("Checking Ollama connectivity...")
+	maxHealthRetries := 5
+	healthCheckDelay := 5 * time.Second
+	var healthCheckErr error
+	
+	for i := 0; i < maxHealthRetries; i++ {
+		healthCtx, healthCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		healthCheckErr = llmService.CheckHealth(healthCtx)
+		healthCancel()
+		
+		if healthCheckErr == nil {
+			log.Printf("✓ Ollama is accessible and healthy")
+			break
+		}
+		
+		if i < maxHealthRetries-1 {
+			log.Printf("⚠ Ollama health check failed (attempt %d/%d): %v", i+1, maxHealthRetries, healthCheckErr)
+			log.Printf("  Retrying in %v... (Check if reverse tunnel is active)", healthCheckDelay)
+			time.Sleep(healthCheckDelay)
+		} else {
+			log.Fatalf("❌ Ollama is not accessible after %d attempts: %v\nPlease ensure:\n  1. Ollama is running on remote machine\n  2. Reverse tunnel is active: ssh -R 11434:localhost:11434 user@this-machine\n  3. Port %s is accessible", maxHealthRetries, healthCheckErr, ollamaURL)
+		}
+	}
 
 	// Connect to ClickHouse
 	store, err := llmparser.NewStore(clickhouseDSN)
@@ -57,6 +83,15 @@ func main() {
 	}
 	defer rawStore.Close()
 
+	// Fetch seeder keywords from Redis for LLM analysis
+	seederKeywords, err := queueClient.GetRedisClient().SMembers(ctx, "seeder:keywords").Result()
+	if err != nil {
+		log.Printf("Warning: Failed to fetch seeder keywords: %v (continuing without keywords)", err)
+		seederKeywords = []string{}
+	} else {
+		log.Printf("Loaded %d seeder keywords for LLM context", len(seederKeywords))
+	}
+
 	log.Println("Worker ready. Waiting for URLs to process...")
 
 	processedCount := 0
@@ -70,7 +105,7 @@ func main() {
 		if len(batch) == 0 {
 			return
 		}
-		
+
 		insertCtx, insertCancel := context.WithTimeout(ctx, 30*time.Second)
 		err := store.InsertBatch(insertCtx, tableName, batch)
 		insertCancel()
@@ -81,25 +116,34 @@ func main() {
 			log.Printf("  ✓ Saved %d records to %s", len(batch), tableName)
 			processedCount += len(batch)
 		}
-		
+
 		batch = nil
 		lastBatchTime = time.Now()
 	}
 
 	// Main worker loop
 	for {
+		// Check and move items ready for retry back to main queue
+		movedCount, err := queueClient.PopRetryReady(queue.RetryRawToLLM, queue.QueueRawToLLM)
+		if err != nil {
+			log.Printf("Error checking retry queue: %v", err)
+		}
+		if movedCount > 0 {
+			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+		}
+
 		// Check if batch timeout exceeded
 		if len(batch) > 0 && time.Since(lastBatchTime) > batchTimeout {
 			log.Printf("Batch timeout reached, flushing %d items", len(batch))
 			flushBatch()
 		}
 
-		// Pop URL from LLM queue with shorter timeout to check batch more frequently
+		// Pop URL from LLM priority queue (highest score first)
 		var job struct {
 			URL string `json:"url"`
 		}
 
-		found, err := queueClient.PopJSON(queue.QueueRawToLLM, 2*time.Second, &job)
+		found, err := queueClient.PopHighestPriorityJSON(queue.QueueRawToLLM, 2*time.Second, &job)
 		if err != nil {
 			log.Printf("Error popping from queue: %v", err)
 			time.Sleep(2 * time.Second)
@@ -131,48 +175,89 @@ func main() {
 			continue
 		}
 
-		// Fetch raw HTML from ClickHouse
-		rawHTML, err := rawStore.GetByURL(ctx, "raw", job.URL)
+		// Fetch markdown (or HTML fallback) from ClickHouse
+		content, err := rawStore.GetByURL(ctx, "raw", job.URL)
 		if err != nil {
 			log.Printf("  Error fetching from DB: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryRawToLLM,
+				job,
+				job.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
-		if rawHTML == "" {
-			log.Printf("  No HTML found in DB, skipping")
+		if content == "" {
+			log.Printf("  No content found in DB (might not be crawled yet)")
+			// Push to retry queue - data might be available later
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryRawToLLM,
+				job,
+				job.URL, // Use URL as key for tracking attempts
+				"no content found in database",
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
-		// Parse with LLM using ParseBatch
-		parseCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
-		findings, err := llmService.ParseBatch(parseCtx, job.URL, rawHTML, "")
+		// Parse with LLM
+		parseCtx, cancel := context.WithTimeout(ctx, 240*time.Second)
+		result, err := llmService.Analyze(parseCtx, job.URL, content, seederKeywords)
 		cancel()
 
 		if err != nil {
 			log.Printf("  Error parsing with LLM: %v", err)
+			
+			// Check if this is a permanent error (irrelevant content)
+			if errors.Is(err, llmparser.ErrIrrelevantContent) {
+				// This is a permanent decision, mark as processed and don't retry
+				log.Printf("  → Marking as processed (permanent: irrelevant content)")
+				queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
+				queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
+			} else {
+				// Transient error (network, timeout, etc.), push to retry queue
+				_, retryErr := queueClient.PushForRetry(
+					queue.RetryRawToLLM,
+					job,
+					job.URL, // Use URL as key for tracking attempts
+					err.Error(),
+				)
+				if retryErr != nil {
+					log.Printf("  Error scheduling retry: %v", retryErr)
+				}
+			}
 			continue
 		}
 
-		if len(findings) == 0 {
-			log.Printf("  No findings extracted, skipping")
+		if result == nil {
+			log.Printf("  No threat intelligence extracted (unexpected nil result)")
+			// Mark as processed to avoid retry loop
+			queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
+			queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 			continue
 		}
 
-		log.Printf("  ✓ Extracted %d findings from URL", len(findings))
+		log.Printf("  ✓ Extracted: type=%s, threat=%s, confidence=%s", result.ItemType, result.ThreatLevel, result.Confidence)
+		log.Printf("    Vendor=%s, Price=%s, Title=%s", result.Vendor, result.Price, result.Title)
 
-		// Add all findings to batch
-		for i, finding := range findings {
-			log.Printf("    Finding %d: [%s] %q by %q | contacts=%d price=%s threat=%s",
-				i+1, finding.ItemType, finding.Title, finding.Vendor, 
-				len(finding.Contacts), finding.Price, finding.ThreatLevel)
-			batch = append(batch, *finding)
-		}
+		// Add to batch
+		batch = append(batch, *result)
 
 		// Mark as processed
 		_, err = queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
 		if err != nil {
 			log.Printf("  Error marking as processed: %v", err)
 		}
+
+		// Clear retry attempts on success
+		queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 
 		// Flush batch if it reaches the batch size
 		if len(batch) >= batchSize {

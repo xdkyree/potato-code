@@ -4,87 +4,434 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
-
-	"golang.org/x/net/html"
 )
 
-var tagStripper = regexp.MustCompile(`<[^>]*>`)
+// ErrIrrelevantContent is returned when LLM determines content is not threat-related
+// This is a permanent decision and should not be retried
+var ErrIrrelevantContent = errors.New("content marked as irrelevant by LLM (likely directory or login page)")
 
-// Service handles LLM-based parsing
-type Service struct {
-	ollamaURL     string
-	model         string
-	client        *http.Client
-	promptVersion string
+// OllamaService handles Ollama API calls
+type OllamaService struct {
+	url    string
+	model  string
+	client *http.Client
 }
 
-// NewService creates new LLM parser service
-func NewService(ollamaURL, model string) *Service {
-	return &Service{
-		ollamaURL:     ollamaURL,
-		model:         model,
-		promptVersion: DefaultPromptVersion,
+// CheckHealth verifies Ollama is accessible
+func (s *OllamaService) CheckHealth(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, "GET", s.url+"/api/version", nil)
+	if err != nil {
+		return fmt.Errorf("failed to create health check request: %w", err)
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("Ollama not accessible at %s: %w", s.url, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Ollama health check failed: status %d", resp.StatusCode)
+	}
+
+	return nil
+}
+
+// NewOllamaService creates a new Ollama service
+func NewOllamaService(url, model string) *OllamaService {
+	if model == "" {
+		model = "llama3.2:3b"
+	}
+	return &OllamaService{
+		url:   url,
+		model: model,
 		client: &http.Client{
-			Timeout: 600 * time.Second,
+			Timeout: 600 * time.Second, // 10 minutes for large models over slow connections
+			Transport: &http.Transport{
+				DialContext: (&net.Dialer{
+					Timeout:   10 * time.Second, // Connection timeout
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 180 * time.Second, // 3 minutes for response headers
+				ExpectContinueTimeout: 1 * time.Second,
+				MaxIdleConns:          10,
+				IdleConnTimeout:       90 * time.Second,
+			},
 		},
 	}
 }
 
-// SetPromptVersion sets the prompt template version to use
-func (s *Service) SetPromptVersion(version string) error {
-	if _, exists := GetPrompt(version); !exists {
-		return fmt.Errorf("prompt version %s not found", version)
-	}
-	s.promptVersion = version
-	return nil
-}
-
-// ExtractText converts HTML to plain text
-func ExtractText(htmlContent string) string {
-	doc, err := html.Parse(strings.NewReader(htmlContent))
-	if err != nil {
-		return tagStripper.ReplaceAllString(htmlContent, " ")
-	}
-
-	var buf bytes.Buffer
-	var extract func(*html.Node)
-	extract = func(n *html.Node) {
-		if n.Type == html.TextNode {
-			buf.WriteString(n.Data)
-			buf.WriteString(" ")
-		}
-		if n.Type == html.ElementNode && (n.Data == "script" || n.Data == "style") {
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			extract(c)
-		}
-	}
-	extract(doc)
-
-	text := buf.String()
-	text = strings.Join(strings.Fields(text), " ")
-	return text
-}
-
-// OllamaRequest represents request to Ollama API
+// OllamaRequest represents the request to Ollama API
 type OllamaRequest struct {
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
-	Stream bool   `json:"stream"`
-	Format string `json:"format,omitempty"` // "json" for JSON mode
+	Model   string                 `json:"model"`
+	Prompt  string                 `json:"prompt"`
+	Stream  bool                   `json:"stream"`
+	Options map[string]interface{} `json:"options,omitempty"`
 }
 
-// OllamaResponse represents response from Ollama API
+// OllamaResponse represents the response from Ollama
 type OllamaResponse struct {
 	Response string `json:"response"`
-	Done     bool   `json:"done"`
+}
+
+// isReasoningModel checks if the model supports reasoning/thinking mode
+func isReasoningModel(model string) bool {
+	modelLower := strings.ToLower(model)
+	reasoningModels := []string{
+		"deepseek-r1",
+		"qwq",
+		"qwen-qwq",
+		"deepthink",
+		"r1",
+		"gpt-oss", // GPT OSS reasoning models
+	}
+	for _, rm := range reasoningModels {
+		if strings.Contains(modelLower, rm) {
+			return true
+		}
+	}
+	return false
+}
+
+// isGPTOSSModel checks if the model is a GPT OSS variant (expects "medium" instead of boolean)
+func isGPTOSSModel(model string) bool {
+	modelLower := strings.ToLower(model)
+	return strings.Contains(modelLower, "gpt") && strings.Contains(modelLower, "oss")
+}
+
+// getThinkingValue returns the appropriate thinking value for the model
+func getThinkingValue(model string) interface{} {
+	if isGPTOSSModel(model) {
+		return "medium" // GPT OSS expects string "medium"
+	}
+	return true // Most other models expect boolean true
+}
+
+// ThreatIntel represents simplified threat intelligence extracted from content
+type ThreatIntel struct {
+	Relevant   bool   `json:"relevant"`    // Whether content is relevant (not a directory/login page)
+	Category   string `json:"category"`    // "DDoS", "Ransomware", "Leak", "Market", "Botnet", "Unknown"
+	Actor      string `json:"actor"`       // Group name or User alias
+	Intent     string `json:"intent"`      // "Selling", "Recruiting", "Attacking", "Advertising"
+	Price      string `json:"price"`       // e.g., "$50/month", "Lifetime", "Free"
+	Target     string `json:"target"`      // Domain, IP, or Org being attacked
+	BotnetName string `json:"botnet_name"` // e.g., "Mirai", "Qbot", "Custom"
+	Method     string `json:"method"`      // e.g., "UDP Flood", "HTTP-GET", "SYN Flood"
+	Port       string `json:"port"`        // e.g., "80", "443", "53"
+	Confidence int    `json:"confidence"`  // 1-100
+	Summary    string `json:"summary"`     // One sentence summary
+}
+
+// Analyze extracts threat intelligence from content using Ollama
+func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywords []string) (*LLMExtracted, error) {
+	const maxChunkSize = 4000 // Characters per chunk
+	const overlapSize = 500   // Overlap to avoid losing context at boundaries
+
+	// Split content into chunks with overlap
+	chunks := splitIntoChunks(content, maxChunkSize, overlapSize)
+
+	var allResults []*ThreatIntel
+	var relevantFound bool
+	var lastError error
+	var successfulChunks int
+
+	// Process each chunk
+	for i, chunk := range chunks {
+		chunkNum := i + 1
+		totalChunks := len(chunks)
+
+		intel, err := s.analyzeChunk(ctx, chunk, keywords, chunkNum, totalChunks)
+		if err != nil {
+			// Save the last error for reporting
+			lastError = err
+			log.Printf("Error analyzing chunk %d/%d: %v", chunkNum, totalChunks, err)
+			continue
+		}
+
+		// Successfully analyzed this chunk
+		successfulChunks++
+
+		if intel != nil && intel.Relevant {
+			relevantFound = true
+			allResults = append(allResults, intel)
+		}
+	}
+
+	// If no chunks were successfully analyzed, return the error (likely network/API issue)
+	if successfulChunks == 0 && lastError != nil {
+		return nil, fmt.Errorf("failed to analyze any chunks: %w", lastError)
+	}
+
+	// If chunks were analyzed but no relevant intelligence found
+	if !relevantFound {
+		return nil, ErrIrrelevantContent
+	}
+
+	// Merge results from all chunks
+	merged := mergeIntelligence(allResults)
+
+	// Convert to LLMExtracted format
+	result := &LLMExtracted{
+		URL:         url,
+		ExtractedAt: time.Now(),
+		ItemType:    merged.Category,
+		Title:       merged.Summary,
+		Vendor:      merged.Actor,
+		Contacts:    []string{},
+		Price:       merged.Price,
+		Currency:    "",
+		Description: fmt.Sprintf("%s - Target: %s, Method: %s, Botnet: %s", merged.Intent, merged.Target, merged.Method, merged.BotnetName),
+		ThreatLevel: assessThreatLevel(merged.Category),
+		ServiceType: []string{strings.ToLower(merged.Category)},
+		SourceChunk: content[:min(1000, len(content))],
+		Confidence:  fmt.Sprintf("%d%%", merged.Confidence),
+	}
+
+	return result, nil
+}
+
+// analyzeChunk processes a single chunk of content
+func (s *OllamaService) analyzeChunk(ctx context.Context, chunk string, keywords []string, chunkNum, totalChunks int) (*ThreatIntel, error) {
+	// Build prompt with chunk info
+	prompt := buildChunkPrompt(chunk, keywords, chunkNum, totalChunks)
+
+	// Log the full prompt
+	log.Printf("\n=== LLM PROMPT (Chunk %d/%d) ===", chunkNum, totalChunks)
+	log.Printf("%s", prompt)
+	log.Printf("=== END PROMPT ===\n")
+
+	// Create Ollama request
+	reqBody := OllamaRequest{
+		Model:  s.model,
+		Prompt: prompt,
+		Stream: false,
+	}
+
+	// Enable thinking mode for reasoning models
+	if isReasoningModel(s.model) {
+		reqBody.Options = map[string]interface{}{
+			"thinking": getThinkingValue(s.model),
+		}
+	}
+
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	// Ollama API URL
+	apiURL := fmt.Sprintf("%s/api/generate", s.url)
+
+	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	log.Printf("Sending request to Ollama (chunk %d/%d)...", chunkNum, totalChunks)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		log.Printf("Failed to send request to Ollama: %v", err)
+		return nil, fmt.Errorf("failed to send request: %w", err)
+	}
+	defer resp.Body.Close()
+	log.Printf("Received response from Ollama (chunk %d/%d), status: %d", chunkNum, totalChunks, resp.StatusCode)
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("Ollama API error (status %d): %s", resp.StatusCode, string(body))
+	}
+
+	// Parse response
+	var ollamaResp OllamaResponse
+	if err := json.NewDecoder(resp.Body).Decode(&ollamaResp); err != nil {
+		log.Printf("Failed to decode Ollama response: %v", err)
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	log.Printf("Successfully decoded Ollama response (chunk %d/%d), length: %d bytes", chunkNum, totalChunks, len(ollamaResp.Response))
+
+	if ollamaResp.Response == "" {
+		return nil, fmt.Errorf("no response from Ollama")
+	}
+
+	responseText := ollamaResp.Response
+
+	// Log the full response
+	log.Printf("\n=== LLM RESPONSE (Chunk %d/%d) ===", chunkNum, totalChunks)
+	log.Printf("%s", responseText)
+	log.Printf("=== END RESPONSE ===\n")
+
+	// Extract JSON from response
+	jsonText := extractJSON(responseText)
+	log.Printf("Extracted JSON: %s", jsonText)
+
+	// Parse threat intel
+	var intel ThreatIntel
+	if err := json.Unmarshal([]byte(jsonText), &intel); err != nil {
+		return nil, fmt.Errorf("failed to parse threat intel: %w (response: %s)", err, jsonText)
+	}
+
+	return &intel, nil
+}
+
+// splitIntoChunks divides content into overlapping chunks
+func splitIntoChunks(content string, chunkSize, overlap int) []string {
+	if len(content) <= chunkSize {
+		return []string{content}
+	}
+
+	var chunks []string
+	start := 0
+
+	for start < len(content) {
+		end := start + chunkSize
+		if end > len(content) {
+			end = len(content)
+		}
+
+		chunks = append(chunks, content[start:end])
+
+		// Move start forward, accounting for overlap
+		start += chunkSize - overlap
+
+		// If we're near the end, just take the rest
+		if start+overlap >= len(content) && end < len(content) {
+			chunks = append(chunks, content[end:])
+			break
+		}
+	}
+
+	return chunks
+}
+
+// mergeIntelligence combines results from multiple chunks
+func mergeIntelligence(results []*ThreatIntel) *ThreatIntel {
+	if len(results) == 0 {
+		return &ThreatIntel{Relevant: false}
+	}
+
+	if len(results) == 1 {
+		return results[0]
+	}
+
+	// Find the result with highest confidence
+	best := results[0]
+	for _, r := range results[1:] {
+		if r.Confidence > best.Confidence {
+			best = r
+		}
+	}
+
+	// Merge information from other chunks
+	merged := *best // Copy best result
+
+	for _, r := range results {
+		if r == best {
+			continue
+		}
+
+		// Collect additional actors
+		if r.Actor != "" && r.Actor != merged.Actor {
+			if merged.Actor == "" {
+				merged.Actor = r.Actor
+			} else if !strings.Contains(merged.Actor, r.Actor) {
+				merged.Actor += ", " + r.Actor
+			}
+		}
+
+		// Collect additional targets
+		if r.Target != "" && r.Target != merged.Target {
+			if merged.Target == "" {
+				merged.Target = r.Target
+			} else if !strings.Contains(merged.Target, r.Target) {
+				merged.Target += ", " + r.Target
+			}
+		}
+
+		// Prefer non-empty botnet names
+		if merged.BotnetName == "" && r.BotnetName != "" {
+			merged.BotnetName = r.BotnetName
+		}
+
+		// Prefer non-empty methods
+		if merged.Method == "" && r.Method != "" {
+			merged.Method = r.Method
+		}
+
+		// Prefer specific prices over empty
+		if merged.Price == "" && r.Price != "" {
+			merged.Price = r.Price
+		}
+	}
+
+	return &merged
+}
+
+// buildChunkPrompt creates a prompt for analyzing a chunk
+func buildChunkPrompt(content string, keywords []string, chunkNum, totalChunks int) string {
+	keywordList := "None"
+	if len(keywords) > 0 {
+		keywordList = strings.Join(keywords, ", ")
+	}
+
+	chunkInfo := ""
+	if totalChunks > 1 {
+		chunkInfo = fmt.Sprintf("\n**Note:** This is chunk %d of %d from a larger document. Analyze this section independently.", chunkNum, totalChunks)
+	}
+
+	return fmt.Sprintf(`### SYSTEM INSTRUCTION
+You are an expert Threat Intelligence Analyst. Your goal is to extract **actionable** threat intelligence from dark web content.
+
+**CRITICAL RULE:**
+You must filter out "Link Directories" (lists of onion links, Hidden Wikis, Indexes). These are NOT threats. They are just navigation pages.
+
+### INPUT DATA
+**Keywords to Monitor:** %s%s
+**Content:**
+%s
+
+### REASONING STEPS
+1. **Type Analysis:** Is this page primarily a *list of links* (Directory/Wiki) or a *Login Page*?
+   - If YES: Stop. Return {"relevant": false}.
+2. **Relevance Check:** Does the content strictly contain at least one of the "Keywords to Monitor" or strongly semantically relate to them in a *meaningful* context (buying/selling/discussing)?
+   - If NO: Stop. Return {"relevant": false}.
+3. **Extraction:** If relevant, extract the details.
+
+### OUTPUT FORMAT
+Return valid JSON only. No markdown.
+
+If IRRELEVANT (Directory, Login Page, or Off-topic), return:
+{
+  "relevant": false
+}
+
+If RELEVANT, return:
+{
+  "relevant": true,
+  "category": "DDoS|Ransomware|Leak|Market|Botnet|Phishing|Malware|Unknown",
+  "actor": "string or null",
+  "intent": "Selling|Recruiting|Attacking|Advertising|Discussion",
+  "price": "string or null",
+  "target": "string (IP/Domain/Org) or null",
+  "botnet_name": "string or null",
+  "method": "string or null",
+  "port": "integer or null",
+  "confidence": 1-100,
+  "summary": "One sentence summary."
+}`, keywordList, chunkInfo, content)
 }
 
 // extractJSON extracts JSON from response that may contain markdown code blocks
@@ -92,10 +439,10 @@ func extractJSON(text string) string {
 	// Try to find JSON in markdown code blocks
 	start := strings.Index(text, "```json")
 	if start != -1 {
-		start += 7 // Skip "```json" + newline
+		start += 7
 		end := strings.Index(text[start:], "```")
 		if end != -1 {
-			return text[start : start+end]
+			return strings.TrimSpace(text[start : start+end])
 		}
 	}
 
@@ -106,251 +453,32 @@ func extractJSON(text string) string {
 		return text
 	}
 
-	return text[start : end+1]
+	return strings.TrimSpace(text[start : end+1])
 }
 
-// containsCJK checks if text contains Chinese, Japanese, or Korean characters
-func containsCJK(text string) bool {
-	for _, r := range text {
-		// Chinese: U+4E00 to U+9FFF (CJK Unified Ideographs)
-		// Japanese Hiragana: U+3040 to U+309F
-		// Japanese Katakana: U+30A0 to U+30FF
-		// Korean Hangul: U+AC00 to U+D7AF
-		if (r >= 0x4E00 && r <= 0x9FFF) || // Chinese
-			(r >= 0x3040 && r <= 0x309F) || // Hiragana
-			(r >= 0x30A0 && r <= 0x30FF) || // Katakana
-			(r >= 0xAC00 && r <= 0xD7AF) { // Hangul
-			return true
+// assessThreatLevel assigns threat level based on category
+func assessThreatLevel(category string) string {
+	high := []string{"DDoS", "Ransomware", "Botnet", "Malware"}
+	for _, h := range high {
+		if strings.EqualFold(category, h) {
+			return "high"
 		}
 	}
-	return false
+
+	medium := []string{"Phishing", "Leak", "Market"}
+	for _, m := range medium {
+		if strings.EqualFold(category, m) {
+			return "medium"
+		}
+	}
+
+	return "low"
 }
 
-// isRelevant uses language-agnostic pattern matching to filter content
-// Looks for structural signals that transcend language barriers
-func isRelevant(text string) bool {
-	lower := strings.ToLower(text)
-	signals := 0
-	signalDetails := []string{}
-
-	// Signal 1: Contact information (telegram, email patterns)
-	if strings.Contains(lower, "telegram") || strings.Contains(lower, "@") ||
-		strings.Contains(lower, "tg:") || strings.Contains(lower, ".onion") {
-		signals++
-		signalDetails = append(signalDetails, "contact")
+// min returns the minimum of two integers
+func min(a, b int) int {
+	if a < b {
+		return a
 	}
-
-	// Signal 2: Pricing/currency patterns (works across languages)
-	currencyPattern := regexp.MustCompile(`(\$|€|₽|¥|руб|btc|eth|xmr|usdt)\s*\d+|\d+\s*(\$|€|₽|¥|руб|btc|eth|xmr|usdt)`)
-	if currencyPattern.MatchString(lower) {
-		signals++
-		signalDetails = append(signalDetails, "currency")
-	}
-
-	// Signal 3: Crypto addresses (bitcoin/monero patterns)
-	cryptoPattern := regexp.MustCompile(`\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b|4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}`)
-	if cryptoPattern.MatchString(text) {
-		signals++
-		signalDetails = append(signalDetails, "crypto")
-	}
-
-	// Signal 4: Multiple URLs/links (services often list multiple contacts)
-	urlCount := strings.Count(lower, "http://") + strings.Count(lower, "https://")
-	if urlCount >= 2 {
-		signals++
-		signalDetails = append(signalDetails, fmt.Sprintf("urls(%d)", urlCount))
-	}
-
-	// Signal 5: Service-related patterns (price lists, tables, structured offers)
-	servicePattern := regexp.MustCompile(`\d+\s*(hours?|days?|gb|tb|req/s|rps|gbps|час|день|дн|гб)`)
-	if servicePattern.MatchString(lower) {
-		signals++
-		signalDetails = append(signalDetails, "service")
-	}
-
-	// Minimum content length (avoid empty pages, navigation-only)
-	// if len(text) < 200 {
-	// 	fmt.Printf("  [FILTER] Content too short: %d chars < 200\n", len(text))
-	// 	return false
-	// }
-
-	// Need at least 1 signal to be considered relevant (lowered from 2 for dark web forums)
-	// Combined with 200+ char minimum, this balances precision vs recall
-	result := signals >= 1
-	if result {
-		fmt.Printf("  [FILTER] ✓ PASSED - signals=%d %v\n", signals, signalDetails)
-	} else {
-		fmt.Printf("  [FILTER] ✗ BLOCKED - signals=%d %v (need 1+)\n", signals, signalDetails)
-	}
-
-	return result
-}
-
-// ParseBatch processes HTML content and returns multiple validated findings
-// This is the Phase 2 improved version with:
-// - JSON mode enabled
-// - Batch processing (multiple findings per chunk)
-// - Context injection
-// - Hallucination guard validation
-func (s *Service) ParseBatch(ctx context.Context, url, htmlContent string, contextHeader string) ([]*LLMExtracted, error) {
-	// Convert HTML to clean Markdown
-	markdown, err := ConvertHTMLToMarkdown(htmlContent)
-	if err != nil {
-		fmt.Printf("  [LLM] Warning: Markdown conversion failed, using fallback: %v\n", err)
-		markdown = ExtractText(htmlContent)
-	}
-
-	// Pre-filter: Check if content is relevant
-	if !isRelevant(markdown) {
-		return nil, fmt.Errorf("content not relevant - skipping LLM processing")
-	}
-
-	// Extract page title for context if not provided
-	if contextHeader == "" {
-		pageTitle := extractPageTitle(markdown)
-		contextHeader = fmt.Sprintf("Source: %s | Page: %s", url, pageTitle)
-	}
-
-	fmt.Printf("  [LLM] Markdown length: %d chars\n", len(markdown))
-	fmt.Printf("  [LLM] Context header: %s\n", contextHeader)
-
-	// Chunk the markdown with context awareness (smaller chunks for small models)
-	chunks := ChunkMarkdown(markdown, contextHeader, 900)
-	fmt.Printf("  [LLM] Split into %d chunks\n", len(chunks))
-
-	// Process all chunks and collect findings
-	allFindings := []*LLMExtracted{}
-	
-	for i, chunk := range chunks {
-		fmt.Printf("  [LLM] Processing chunk %d/%d (%d chars)\n", i+1, len(chunks), len(chunk.Text))
-		
-		// Unescape markdown special characters to help small models better understand content
-		unescapedText := UnescapeMarkdown(chunk.Text)
-		fmt.Printf("  [LLM] After unescaping: %d chars (changed: %t)\n", len(unescapedText), unescapedText != chunk.Text)
-		
-		// Context injection: Prepend context header to chunk
-		contextualChunk := fmt.Sprintf("CONTEXT: %s\n\nCONTENT TO ANALYZE:\n%s", contextHeader, unescapedText)
-		
-		// Create fresh context with timeout for EACH chunk (not shared timeout)
-		chunkCtx, chunkCancel := context.WithTimeout(context.Background(), 120*time.Second)
-		
-		// Get findings from this chunk
-		findings, err := s.processChunkBatch(chunkCtx, url, contextualChunk)
-		chunkCancel()
-		
-		if err != nil {
-			fmt.Printf("  [LLM] Chunk %d error: %v\n", i+1, err)
-			continue
-		}
-		
-		fmt.Printf("  [LLM] Chunk %d extracted %d findings\n", i+1, len(findings))
-		allFindings = append(allFindings, findings...)
-	}
-
-	if len(allFindings) == 0 {
-		return nil, fmt.Errorf("no valid findings extracted from any chunk")
-	}
-
-	fmt.Printf("  [LLM] Total findings across all chunks: %d\n", len(allFindings))
-	return allFindings, nil
-}
-
-// processChunkBatch processes a single chunk and returns validated findings
-func (s *Service) processChunkBatch(ctx context.Context, url, text string) ([]*LLMExtracted, error) {
-	// Get prompt template
-	promptTemplate, _ := GetPrompt(s.promptVersion)
-	prompt := fmt.Sprintf(promptTemplate, text)
-
-	fmt.Printf("  [LLM] Using prompt version: %s\n", s.promptVersion)
-
-	reqBody := OllamaRequest{
-		Model:  s.model,
-		Prompt: prompt,
-		Stream: false,
-		Format: "json", // Enable JSON mode
-	}
-
-	jsonData, err := json.Marshal(reqBody)
-	if err != nil {
-		return nil, fmt.Errorf("marshal request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", s.ollamaURL+"/api/generate", bytes.NewReader(jsonData))
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ollama request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("ollama error %d: %s", resp.StatusCode, body)
-	}
-
-	var ollamaResp OllamaResponse
-	if err := json.NewDecoder(resp.Body).Decode(&ollamaResp); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	fmt.Printf("  [LLM] Raw response preview: %s...\n", ollamaResp.Response[:min(200, len(ollamaResp.Response))])
-
-	jsonStr := extractJSON(ollamaResp.Response)
-
-	// Parse batch response
-	var response LLMResponse
-	if err := json.Unmarshal([]byte(jsonStr), &response); err != nil {
-		// Fallback: Try old single-finding format for backward compatibility
-		var singleFinding ThreatFinding
-		if err2 := json.Unmarshal([]byte(jsonStr), &singleFinding); err2 == nil {
-			response.Findings = []ThreatFinding{singleFinding}
-			fmt.Printf("  [LLM] Using legacy single-finding format\n")
-		} else {
-			return nil, fmt.Errorf("parse LLM JSON: %w (response: %s)", err, jsonStr)
-		}
-	}
-
-	// Check for explicit not-relevant response
-	if !response.Relevant && len(response.Findings) == 0 {
-		return nil, fmt.Errorf("LLM determined content not relevant")
-	}
-
-	fmt.Printf("  [LLM] Extracted %d findings from response\n", len(response.Findings))
-
-	// Validate and convert findings
-	results := []*LLMExtracted{}
-	for i, finding := range response.Findings {
-		// Populate source chunk for verification (truncate if very long)
-		finding.SourceChunk = text
-		if len(finding.SourceChunk) > 5000 {
-			finding.SourceChunk = finding.SourceChunk[:5000] + "... [truncated]"
-		}
-		
-		// Apply hallucination guard
-		validation := ValidateFinding(&finding)
-		
-		// Log validation warnings
-		if len(validation.WarningFlags) > 0 {
-			fmt.Printf("  [LLM] Finding %d validation warnings: %v\n", i+1, validation.WarningFlags)
-		}
-		
-		// Skip invalid findings
-		if !validation.IsValid {
-			fmt.Printf("  [LLM] Finding %d marked invalid, skipping\n", i+1)
-			continue
-		}
-		
-		// Convert to LLMExtracted with confidence score
-		extracted := ConvertFindingToExtracted(finding, url, validation)
-		results = append(results, extracted)
-		
-		fmt.Printf("  [LLM] Finding %d: [%s] %s (confidence: %s)\n", 
-			i+1, extracted.ItemType, extracted.Title, extracted.Confidence)
-	}
-
-	return results, nil
+	return b
 }

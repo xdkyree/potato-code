@@ -137,3 +137,27 @@ func extractCookies(ctx context.Context, targetURL string) ([]*http.Cookie, erro
 
 	return httpCookies, nil
 }
+
+// IsAccessQueue checks if the page body contains queue-related content
+func IsAccessQueue(body string) bool {
+	bodyLower := strings.ToLower(body)
+	
+	// Check for common queue-related keywords
+	queueKeywords := []string{
+		"queue",
+		"ddos protection",
+		"checking your browser",
+		"please wait",
+		"access queue",
+		"cloudflare",
+		"just a moment",
+	}
+	
+	for _, keyword := range queueKeywords {
+		if strings.Contains(bodyLower, keyword) {
+			return true
+		}
+	}
+	
+	return false
+}

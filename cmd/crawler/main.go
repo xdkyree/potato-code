@@ -10,6 +10,7 @@ import (
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/crawler"
+	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 	"github.com/kyree/darkweb-intel-pipeline/internal/torhttp"
@@ -33,48 +34,48 @@ func main() {
 
 	tableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 
-// 1. Connect to Redis queue with retry logic
-var queueClient *queue.Client
-maxRetries := 10
-retryDelay := 2 * time.Second
+	// 1. Connect to Redis queue with retry logic
+	var queueClient *queue.Client
+	maxRetries := 10
+	retryDelay := 2 * time.Second
 
-for i := 0; i < maxRetries; i++ {
-var err error
-queueClient, err = queue.NewClient(redisURL)
-if err == nil {
-break
-}
+	for i := 0; i < maxRetries; i++ {
+		var err error
+		queueClient, err = queue.NewClient(redisURL)
+		if err == nil {
+			break
+		}
 
-if i < maxRetries-1 {
-log.Printf("Failed to connect to Redis (attempt %d/%d): %v", i+1, maxRetries, err)
-log.Printf("Retrying in %v...", retryDelay)
-time.Sleep(retryDelay)
-retryDelay *= 2 // Exponential backoff
-} else {
-log.Fatalf("Failed to connect to Redis after %d attempts: %v", maxRetries, err)
-}
+		if i < maxRetries-1 {
+			log.Printf("Failed to connect to Redis (attempt %d/%d): %v", i+1, maxRetries, err)
+			log.Printf("Retrying in %v...", retryDelay)
+			time.Sleep(retryDelay)
+			retryDelay *= 2 // Exponential backoff
+		} else {
+			log.Fatalf("Failed to connect to Redis after %d attempts: %v", maxRetries, err)
+		}
 	}
 	defer queueClient.Close()
 
-// 1.5. Wait for seeder to be ready (optional: can be disabled with env var)
-waitForSeeder := config.GetEnv("WAIT_FOR_SEEDER", "true")
-if waitForSeeder == "true" {
-log.Println("Waiting for seeder to complete first cycle...")
-// Get direct Redis client from queue client to check key
-redisClient := queueClient.GetRedisClient()
-for {
-val, err := redisClient.Get(ctx, "seeder:ready").Result()
-if err == nil && val == "1" {
-log.Println("✓ Seeder is ready, starting crawler...")
-break
-}
-log.Println("  Seeder not ready yet, waiting 5 seconds...")
-time.Sleep(5 * time.Second)
-}
-}
+	// 1.5. Wait for seeder to be ready (optional: can be disabled with env var)
+	waitForSeeder := config.GetEnv("WAIT_FOR_SEEDER", "true")
+	if waitForSeeder == "true" {
+		log.Println("Waiting for seeder to complete first cycle...")
+		// Get direct Redis client from queue client to check key
+		redisClient := queueClient.GetRedisClient()
+		for {
+			val, err := redisClient.Get(ctx, "seeder:ready").Result()
+			if err == nil && val == "1" {
+				log.Println("✓ Seeder is ready, starting crawler...")
+				break
+			}
+			log.Println("  Seeder not ready yet, waiting 5 seconds...")
+			time.Sleep(5 * time.Second)
+		}
+	}
 
-// 2. Create Tor HTTP client
-torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
+	// 2. Create Tor HTTP client
+	torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		SocksHost: torHost,
 		SocksPort: torPort,
 		UserAgent: "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0",
@@ -101,17 +102,7 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 	// Ensure we close the connection when the worker stops
 	defer store.Close()
 
-	// 4.5. Ensure database exists
-	log.Printf("Ensuring ClickHouse database 'darkweb' exists...")
-	dbCtx, dbCancel := context.WithTimeout(ctx, 30*time.Second)
-	if err := store.EnsureDatabase(dbCtx, "darkweb"); err != nil {
-		dbCancel()
-		log.Fatalf("Failed to ensure database exists: %v", err)
-	}
-	dbCancel()
-	log.Printf("✓ Database 'darkweb' ready")
-
-	// 4.6. Ensure required tables exist
+	// 4.5. Ensure required tables exist
 	log.Printf("Ensuring ClickHouse table '%s' exists...", tableName)
 	tableCtx, tableCancel := context.WithTimeout(ctx, 30*time.Second)
 	if err := store.EnsureTable(tableCtx, tableName); err != nil {
@@ -136,14 +127,14 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		if len(batchRows) == 0 {
 			return
 		}
-		
-		// Calculate total size of batch for debugging
+
+		// Calculate total size of batch for debugging (Markdown only now)
 		totalBytes := 0
 		for _, row := range batchRows {
-			totalBytes += len(row.Body)
+			totalBytes += len(row.Markdown)
 		}
-		log.Printf("Flushing batch: %d rows, ~%d KB total HTML", len(batchRows), totalBytes/1024)
-		
+		log.Printf("Flushing batch: %d rows, ~%d KB total Markdown", len(batchRows), totalBytes/1024)
+
 		insertCtx, insertCancel := context.WithTimeout(ctx, 180*time.Second)
 		startTime := time.Now()
 		err := store.InsertBatch(insertCtx, tableName, batchRows)
@@ -154,39 +145,25 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 			log.Printf("  Error: Failed to insert batch into ClickHouse after %v: %v", duration, err)
 			// Don't queue URLs if batch insert failed
 		} else {
-			log.Printf("  ✓ Saved batch of %d pages to DB table '%s' in %v (%.2f KB/s)", 
+			log.Printf("  ✓ Saved batch of %d pages to DB table '%s' in %v (%.2f KB/s)",
 				len(batchRows), tableName, duration, float64(totalBytes)/1024/duration.Seconds())
-			
-			// Now that data is in DB, queue URLs for processing
-			for _, url := range batchURLsToQueue {
-				// Queue for traditional parsing
-				boolean, err := queueClient.PushUnique(
-					queue.QueueFilesToParse,
-					queue.SetProcessedFiles,
-					map[string]string{"url": url},
-					url,
-				)
-				if err != nil {
-					log.Printf("  Error: Failed to push %s to parse queue: %v", url, err)
-				} else if boolean {
-					log.Printf("  ✓ Queued %s for parsing", url)
-				}
 
-				// Queue for LLM parsing
-				booleanLLM, err := queueClient.PushUnique(
-					queue.QueueRawToLLM,
-					queue.SetLLMQueued,
+			// Now that data is in DB, queue URLs for extraction (HardIOC extraction + conditional LLM)
+			for _, url := range batchURLsToQueue {
+				success, err := queueClient.PushUnique(
+					queue.QueueFilesToExtract,
+					queue.SetExtractQueued,
 					map[string]string{"url": url},
 					url,
 				)
 				if err != nil {
-					log.Printf("  Error: Failed to push %s to LLM queue: %v", url, err)
-				} else if booleanLLM {
-					log.Printf("  ✓ Queued %s for LLM parsing", url)
+					log.Printf("  Error: Failed to queue %s for extraction: %v", url, err)
+				} else if success {
+					log.Printf("  ✓ Queued %s for extraction", url)
 				}
 			}
 		}
-		
+
 		batchRows = nil
 		batchURLsToQueue = nil
 		lastBatchTime = time.Now()
@@ -194,6 +171,15 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 
 	// Main worker loop
 	for {
+		// Check and move items ready for retry back to main queue
+		movedCount, err := queueClient.PopRetryReady(queue.RetryURLsToCrawl, queue.QueueURLsToCrawl)
+		if err != nil {
+			log.Printf("Error checking retry queue: %v", err)
+		}
+		if movedCount > 0 {
+			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+		}
+
 		// Check if batch timeout exceeded
 		if len(batchRows) > 0 && time.Since(lastBatchTime) > batchTimeout {
 			log.Printf("Batch timeout reached, flushing %d items", len(batchRows))
@@ -223,32 +209,59 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 			continue
 		}
 
-		log.Printf("Crawling [depth=%d]: %s", urlData.Depth, urlData.URL)
+		log.Printf("Crawling [depth=%d]: %s", urlData.URL, urlData.URL)
 
 		// Crawl the URL
 		result, err := service.CrawlSingleURL(urlData.URL, urlData.Depth)
 		if err != nil {
 			log.Printf("  Warning: Crawl failed: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryURLsToCrawl,
+				urlData,
+				urlData.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
-		// 5. Prepare Data for ClickHouse using shared rawstore.RawWebPage
+		// 5. Convert HTML to Markdown for downstream processing
+		markdown := ""
+		if len(result.HTMLContent) > 0 {
+			md, err := extractor.HTMLToMarkdown(string(result.HTMLContent))
+			if err != nil {
+				log.Printf("  Warning: Markdown conversion failed: %v", err)
+				markdown = extractor.ExtractTextFromHTML(string(result.HTMLContent))
+			} else {
+				markdown = md
+			}
+		}
+
+		// 6. Prepare Data for ClickHouse (Markdown only, no HTML storage)
 		row := rawstore.RawWebPage{
 			URL:        urlData.URL,
-			Body:       string(result.HTMLContent), // Convert []byte to string for ClickHouse String column
+			Body:       "",       // No longer storing HTML
+			Markdown:   markdown, // Store converted Markdown only
 			StatusCode: uint16(result.StatusCode),
 			ScrapedAt:  time.Now(),
 		}
 
 		// Add to batch
 		batchRows = append(batchRows, row)
-		log.Printf("  ✓ Crawled (%d bytes), added to batch (%d/%d)", len(result.HTMLContent), len(batchRows), batchSize)
+		log.Printf("  ✓ Crawled (%d chars Markdown), added to batch (%d/%d)",
+			len(markdown), len(batchRows), batchSize)
 
-		// 7. Track URL for queuing AFTER batch is flushed (only if body is non-empty)
-		if strings.TrimSpace(string(result.HTMLContent)) != "" {
+		// Clear retry attempts on success
+		queueClient.ClearRetryAttempts(queue.RetryURLsToCrawl, urlData.URL)
+
+		// 7. Track URL for queuing AFTER batch is flushed (only if markdown is non-empty)
+		if strings.TrimSpace(markdown) != "" {
 			batchURLsToQueue = append(batchURLsToQueue, urlData.URL)
 		} else {
-			log.Printf("  - Empty body; will be stored in DB but not queued for parsing: %s", urlData.URL)
+			log.Printf("  - Empty body; will be stored in DB but not queued for extraction: %s", urlData.URL)
 		}
 
 		log.Printf("  ✓ Discovered %d links", len(result.DiscoveredTargets))
@@ -257,7 +270,7 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		newCrawlURLs := 0
 		skippedDepth := 0
 		skippedSeen := 0
-		
+
 		for _, target := range result.DiscoveredTargets {
 			// Check depth limit first (fail fast)
 			if target.Depth > cfg.MaxDepth {
@@ -297,9 +310,9 @@ torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 			}
 		}
 
-		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen)", 
+		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen)",
 			newCrawlURLs, skippedDepth, skippedSeen)
-		
+
 		processedCount++
 
 		// Flush batch if it reaches the batch size

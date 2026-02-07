@@ -2,21 +2,36 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
+	"github.com/kyree/darkweb-intel-pipeline/internal/intelligence"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
-	"github.com/kyree/darkweb-intel-pipeline/internal/translator"
 )
 
-// Extractor Worker: Pulls translated data from ClickHouse, extracts intelligence, discovers new URLs
+// Extractor Worker: Pulls markdown from raw table, extracts HardIOCs, triggers LLM if needed
+
+// HardIOCRecord represents hard indicators saved to ClickHouse
+type HardIOCRecord struct {
+	URL             string    `ch:"url"`
+	ExtractedAt     time.Time `ch:"extracted_at"`
+	CryptoWallets   string    `ch:"crypto_wallets"` // JSON array
+	Emails          string    `ch:"emails"`         // JSON array
+	OnionLinks      string    `ch:"onion_links"`    // JSON array
+	Telegram        string    `ch:"telegram"`       // JSON array
+	IPAddresses     string    `ch:"ip_addresses"`   // JSON array
+	TotalIndicators int       `ch:"total_indicators"`
+	ShouldRunLLM    bool      `ch:"should_run_llm"` // Whether LLM was triggered
+}
 
 func main() {
-	log.Println("=== Extractor Worker ===")
+	log.Println("=== Extractor Worker (HardIOC Extraction) ===")
 
 	// Create context with cancellation for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
@@ -27,7 +42,8 @@ func main() {
 	if clickhouseDSN == "" {
 		log.Fatal("CLICKHOUSE_DSN environment variable is required")
 	}
-	translationsTable := config.GetEnv("CLICKHOUSE_TRANSLATIONS_TABLE", "post_translations_libre")
+	rawTable := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
+	iocTable := config.GetEnv("CLICKHOUSE_IOC_TABLE", "hard_iocs")
 
 	// Connect to Redis
 	queueClient, err := queue.NewClient(redisURL)
@@ -43,29 +59,93 @@ func main() {
 	}
 	defer store.Close()
 
-	// Create extraction service
-	service := extractor.NewService()
+	// Ensure HardIOC table exists
+	log.Printf("Ensuring ClickHouse table '%s' exists...", iocTable)
+	tableCtx, tableCancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := ensureHardIOCTable(tableCtx, store, iocTable); err != nil {
+		tableCancel()
+		log.Fatalf("Failed to ensure table '%s' exists: %v", iocTable, err)
+	}
+	tableCancel()
+	log.Printf("✓ Table '%s' ready", iocTable)
+
+	// Fetch seeder keywords from Redis for threat detection
+	redisClient := queueClient.GetRedisClient()
+	seederKeywords, err := redisClient.SMembers(ctx, "seeder:keywords").Result()
+	if err != nil {
+		log.Printf("Warning: Failed to fetch seeder keywords: %v (using defaults only)", err)
+		seederKeywords = []string{}
+	}
+	log.Printf("Loaded %d seeder keywords for threat detection: %v", len(seederKeywords), seederKeywords)
 
 	log.Println("Worker ready. Waiting for URLs to extract...")
 
 	processedCount := 0
+	batchSize := 10
+	batchTimeout := 30 * time.Second
+	var batchRows []HardIOCRecord
+	lastBatchTime := time.Now()
+
+	// Flush batch helper
+	flushBatch := func() {
+		if len(batchRows) == 0 {
+			return
+		}
+
+		log.Printf("Flushing batch: %d HardIOC records", len(batchRows))
+
+		insertCtx, insertCancel := context.WithTimeout(ctx, 30*time.Second)
+		startTime := time.Now()
+		err := store.InsertBatch(insertCtx, iocTable, batchRows)
+		duration := time.Since(startTime)
+		insertCancel()
+
+		if err != nil {
+			log.Printf("  Error: Failed to insert batch into ClickHouse after %v: %v", duration, err)
+		} else {
+			log.Printf("  ✓ Saved batch of %d HardIOC records to DB table '%s' in %v",
+				len(batchRows), iocTable, duration)
+		}
+
+		batchRows = nil
+		lastBatchTime = time.Now()
+	}
 
 	// Main worker loop
 	for {
+		// Check and move items ready for retry back to main queue
+		movedCount, err := queueClient.PopRetryReady(queue.RetryFilesToExtract, queue.QueueFilesToExtract)
+		if err != nil {
+			log.Printf("Error checking retry queue: %v", err)
+		}
+		if movedCount > 0 {
+			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+		}
+
+		// Check if batch timeout exceeded
+		if len(batchRows) > 0 && time.Since(lastBatchTime) > batchTimeout {
+			log.Printf("Batch timeout reached, flushing %d items", len(batchRows))
+			flushBatch()
+		}
+
 		// Pop URL from extract queue
 		var jobData struct {
 			URL string `json:"url"`
 		}
 
-		found, err := queueClient.PopJSON(queue.QueueFilesToExtract, 5*time.Second, &jobData)
+		found, err := queueClient.PopJSON(queue.QueueFilesToExtract, 2*time.Second, &jobData)
 		if err != nil {
 			log.Printf("Error popping from queue: %v", err)
-			time.Sleep(5 * time.Second)
+			time.Sleep(2 * time.Second)
 			continue
 		}
 
 		if !found {
-			// Queue empty, show stats and wait
+			// No items in queue - flush any pending batch
+			if len(batchRows) > 0 {
+				log.Printf("Queue empty, flushing %d pending items", len(batchRows))
+				flushBatch()
+			}
 			if processedCount > 0 && processedCount%10 == 0 {
 				stats, _ := queueClient.GetStats()
 				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
@@ -73,128 +153,170 @@ func main() {
 			continue
 		}
 
-		log.Printf("Extracting intelligence from: %s", jobData.URL)
+		log.Printf("Extracting HardIOCs from: %s", jobData.URL)
 
-		// Fetch translated posts from ClickHouse
-		var translatedRows []translator.PostTranslationRow
+		// Fetch markdown from ClickHouse
 		readCtx, cancelRead := context.WithTimeout(ctx, 10*time.Second)
-		err = store.Select(readCtx, &translatedRows, "SELECT * FROM "+translationsTable+" WHERE url = ? ORDER BY post_date", jobData.URL)
+		var rawRows []rawstore.RawWebPage
+		err = store.Select(readCtx, &rawRows, "SELECT * FROM "+rawTable+" WHERE url = ? LIMIT 1", jobData.URL)
 		cancelRead()
 
 		if err != nil {
-			log.Printf("  Error fetching translated posts from DB: %v", err)
+			log.Printf("  Error fetching from DB: %v", err)
+			// Push to retry queue instead of discarding
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToExtract,
+				jobData,
+				jobData.URL, // Use URL as key for tracking attempts
+				err.Error(),
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
-		if len(translatedRows) == 0 {
-			log.Printf("  No translated posts found for URL: %s", jobData.URL)
+		if len(rawRows) == 0 {
+			log.Printf("  No data found for URL: %s (might not be crawled yet)", jobData.URL)
+			// Push to retry queue - data might be available later
+			_, retryErr := queueClient.PushForRetry(
+				queue.RetryFilesToExtract,
+				jobData,
+				jobData.URL, // Use URL as key for tracking attempts
+				"no data found in database",
+			)
+			if retryErr != nil {
+				log.Printf("  Error scheduling retry: %v", retryErr)
+			}
 			continue
 		}
 
-		// Convert to TranslatedData structure
-		threadsMap := map[string]*translator.TranslatedThread{}
-		for _, row := range translatedRows {
-			if threadsMap[row.TranslatedThreadTitle] == nil {
-				threadsMap[row.TranslatedThreadTitle] = &translator.TranslatedThread{
-					Title:           row.TranslatedThreadTitle,
-					TitleTranslated: row.TranslatedThreadTitle,
-					ForumPath:       row.ForumPath,
-					Posts:           []translator.TranslatedPost{},
-				}
-			}
-			
-			post := translator.TranslatedPost{
-				ID:             row.PostID,
-				Author:         row.Author,
-				ParsedDate:     row.PostDate,
-				Text:           "", // We don't store original text in translations table
-				TextTranslated: row.TranslatedTextContent,
-			}
-			threadsMap[row.TranslatedThreadTitle].Posts = append(threadsMap[row.TranslatedThreadTitle].Posts, post)
+		// Get markdown (fallback to HTML if markdown is empty)
+		content := rawRows[0].Markdown
+		if content == "" {
+			content = rawRows[0].Body
 		}
 
-		var threads []translator.TranslatedThread
-		for _, thread := range threadsMap {
-			threads = append(threads, *thread)
-		}
+		// Extract HardIOCs
+		hardIOCs := extractor.ExtractHardIndicators(content)
 
-		translatedData := translator.TranslatedData{
-			TranslatedAt: time.Now(),
-			SourceFile:   "clickhouse:" + translationsTable,
-			Threads:      threads,
-		}
+		// Clear retry attempts on success
+		queueClient.ClearRetryAttempts(queue.RetryFilesToExtract, jobData.URL)
 
-		// Extract intelligence
-		extracted := service.ExtractFromTranslatedData(&translatedData, jobData.URL)
+		log.Printf("  ✓ Extracted %d HardIOCs: %d wallets, %d emails, %d onions, %d telegram, %d IPs",
+			hardIOCs.Count(),
+			len(hardIOCs.CryptoWallets), len(hardIOCs.Emails),
+			len(hardIOCs.OnionLinks), len(hardIOCs.Telegram), len(hardIOCs.IPAddresses))
 
-		// Statistics
-		totalProviders := 0
-		totalContacts := 0
-		totalPricing := 0
-		highThreat := 0
+		// Use Intelligence Sentry for weighted decision (includes subscribed keywords)
+		decision := intelligence.ShouldAnalyze(content, hardIOCs)
 
-		for _, thread := range extracted.Threads {
-			if thread.ServiceProvider != nil {
-				totalProviders++
-				totalContacts += len(thread.ServiceProvider.Contacts)
-				totalPricing += len(thread.ServiceProvider.Pricing)
-			}
-			if thread.ThreatLevel == "high" {
-				highThreat++
+		// Check seeder keywords - can trigger OR boost score
+		if len(seederKeywords) > 0 && containsAnyKeyword(content, seederKeywords) {
+			// Seeder keyword base score (300) + IOC score
+			seederScore := 300 + decision.IOCScore
+
+			if !decision.ShouldAnalyze {
+				// Seeder keyword triggers analysis when IOC score was below threshold
+				decision.ShouldAnalyze = true
+				decision.Reason = "Seeder keyword"
+				decision.Score = seederScore
+				log.Printf("  → LLM trigger: seeder keywords (score: %d)", seederScore)
+			} else if seederScore > decision.Score {
+				// Seeder keyword boosts score if it would be higher than current
+				// (e.g., IOC-only trigger with low score can be boosted by seeder keyword)
+				oldScore := decision.Score
+				decision.Score = seederScore
+				decision.Reason = "Seeder keyword + " + decision.Reason
+				log.Printf("  → Seeder keyword boost: %d → %d", oldScore, seederScore)
 			}
 		}
 
-		log.Printf("  ✓ Extracted %d threads, %d providers, %d contacts, %d high-threat", 
-			len(extracted.Threads), totalProviders, totalContacts, highThreat)
+		if decision.ShouldAnalyze {
+			log.Printf("  → Analyzing URL (Reason: %s, Score: %d)", decision.Reason, decision.Score)
 
-		// Discover new URLs from contacts and push to crawl queue
-		newURLs := 0
-		for _, thread := range extracted.Threads {
-			if thread.ServiceProvider != nil {
-				for _, contact := range thread.ServiceProvider.Contacts {
-					if contact.Type == "onion" || contact.Type == "url" {
-						// Add discovered URL to crawl queue for recursive discovery
-						added, _ := queueClient.PushUnique(
-							queue.QueueURLsToCrawl,
-							queue.SetQueuedCrawlURLs,
-							map[string]interface{}{
-								"url":   contact.Value,
-								"depth": 0, // Start fresh discovery
-							},
-							contact.Value,
-						)
-						if added {
-							newURLs++
-						}
-					}
-				}
+			// Queue for LLM parsing with priority score
+			success, err := queueClient.PushWithPriority(
+				queue.QueueRawToLLM,
+				queue.SetLLMQueued,
+				map[string]string{"url": jobData.URL},
+				jobData.URL,
+				float64(decision.Score), // Higher score = higher priority
+			)
+			if err != nil {
+				log.Printf("  Error: Failed to queue for LLM: %v", err)
+			} else if success {
+				log.Printf("  ✓ Queued for LLM parsing (priority: %d)", decision.Score)
 			}
-
-			// Also check supporting posts
-			for _, post := range thread.SupportingPosts {
-				for _, contact := range post.Contacts {
-					if contact.Type == "onion" || contact.Type == "url" {
-						added, _ := queueClient.PushUnique(
-							queue.QueueURLsToCrawl,
-							queue.SetQueuedCrawlURLs,
-							map[string]interface{}{
-								"url":   contact.Value,
-								"depth": 0,
-							},
-							contact.Value,
-						)
-						if added {
-							newURLs++
-						}
-					}
-				}
-			}
+		} else {
+			log.Printf("  - No LLM trigger (%s)", decision.Reason)
 		}
 
-		if newURLs > 0 {
-			log.Printf("  ✓ Discovered %d new URLs for crawling", newURLs)
+		// Serialize JSON arrays for ClickHouse
+		walletsJSON, _ := json.Marshal(hardIOCs.CryptoWallets)
+		emailsJSON, _ := json.Marshal(hardIOCs.Emails)
+		onionsJSON, _ := json.Marshal(hardIOCs.OnionLinks)
+		telegramJSON, _ := json.Marshal(hardIOCs.Telegram)
+		ipsJSON, _ := json.Marshal(hardIOCs.IPAddresses)
+
+		// Create record for batch
+		record := HardIOCRecord{
+			URL:             jobData.URL,
+			ExtractedAt:     time.Now(),
+			CryptoWallets:   string(walletsJSON),
+			Emails:          string(emailsJSON),
+			OnionLinks:      string(onionsJSON),
+			Telegram:        string(telegramJSON),
+			IPAddresses:     string(ipsJSON),
+			TotalIndicators: hardIOCs.Count(),
+			ShouldRunLLM:    decision.ShouldAnalyze,
 		}
+
+		batchRows = append(batchRows, record)
 
 		processedCount++
+
+		// Flush batch if it reaches the batch size
+		if len(batchRows) >= batchSize {
+			log.Printf("Batch size reached (%d), flushing", len(batchRows))
+			flushBatch()
+		}
 	}
+}
+
+// ensureHardIOCTable creates the hard_iocs table if it doesn't exist
+func ensureHardIOCTable(ctx context.Context, store *rawstore.ClickHouseStore, tableName string) error {
+	query := `
+		CREATE TABLE IF NOT EXISTS ` + tableName + ` (
+			url String,
+			extracted_at DateTime,
+			crypto_wallets String,
+			emails String,
+			onion_links String,
+			telegram String,
+			ip_addresses String,
+			total_indicators UInt32,
+			should_run_llm Bool
+		) ENGINE = MergeTree
+		ORDER BY (extracted_at, url)
+		SETTINGS index_granularity = 8192
+	`
+
+	conn := store.GetConn()
+	if err := conn.Exec(ctx, query); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// containsAnyKeyword checks if text contains any of the given keywords (case-insensitive)
+func containsAnyKeyword(text string, keywords []string) bool {
+	textLower := strings.ToLower(text)
+	for _, keyword := range keywords {
+		if strings.Contains(textLower, strings.ToLower(keyword)) {
+			return true
+		}
+	}
+	return false
 }

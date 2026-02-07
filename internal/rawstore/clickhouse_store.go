@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 )
 
 type ClickHouseStore struct {
@@ -25,11 +26,14 @@ func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
 	opts.ConnMaxLifetime = 300 * time.Second
 	opts.MaxOpenConns = 10
 	opts.MaxIdleConns = 5
-	
+
 	// Enable compression for network transfer (critical for remote servers!)
 	// This can reduce data transfer by 10-100x for HTML content
-	opts.Compression = &clickhouse.Compression{
-		Method: clickhouse.CompressionLZ4,
+	// Only set if not already configured via DSN
+	if opts.Compression == nil {
+		opts.Compression = &clickhouse.Compression{
+			Method: clickhouse.CompressionLZ4,
+		}
 	}
 
 	conn, err := clickhouse.Open(opts)
@@ -49,6 +53,11 @@ func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
 
 func (s *ClickHouseStore) Close() error {
 	return s.conn.Close()
+}
+
+// GetConn returns the underlying ClickHouse connection
+func (s *ClickHouseStore) GetConn() driver.Conn {
+	return s.conn
 }
 
 func (s *ClickHouseStore) InsertBatch(ctx context.Context, tableName string, data interface{}) error {
@@ -121,27 +130,31 @@ func (s *ClickHouseStore) Query(ctx context.Context, query string, args ...inter
 	return rows, nil
 }
 
-// GetByURL fetches the HTML body for a specific URL from the raw table
+// GetByURL fetches the markdown body (with HTML fallback) for a specific URL from the raw table
 func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (string, error) {
-	query := fmt.Sprintf("SELECT html_body FROM %s WHERE url = ? ORDER BY scraped_at DESC LIMIT 1", tableName)
-	
-	var body string
+	query := fmt.Sprintf("SELECT markdown_body, html_body FROM %s WHERE url = ? ORDER BY scraped_at DESC LIMIT 1", tableName)
+
+	var markdownBody, htmlBody string
 	row := s.conn.QueryRow(ctx, query, url)
-	if err := row.Scan(&body); err != nil {
+	if err := row.Scan(&markdownBody, &htmlBody); err != nil {
 		return "", fmt.Errorf("failed to fetch URL %s: %w", url, err)
 	}
-	
-	return body, nil
+
+	// Prefer markdown, fallback to HTML
+	if markdownBody != "" {
+		return markdownBody, nil
+	}
+	return htmlBody, nil
 }
 
 // EnsureDatabase creates the database if it doesn't exist
 func (s *ClickHouseStore) EnsureDatabase(ctx context.Context, dbName string) error {
 	query := fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", dbName)
-	
+
 	if err := s.conn.Exec(ctx, query); err != nil {
 		return fmt.Errorf("failed to create database %s: %w", dbName, err)
 	}
-	
+
 	return nil
 }
 
@@ -152,15 +165,20 @@ func (s *ClickHouseStore) EnsureTable(ctx context.Context, tableName string) err
 			url String,
 			scraped_at DateTime,
 			http_status UInt16,
-			html_body String CODEC(ZSTD(1))
+			html_body String CODEC(ZSTD(1)),
+			markdown_body String CODEC(ZSTD(1))
 		) ENGINE = MergeTree
 		ORDER BY (scraped_at, url)
 		SETTINGS index_granularity = 8192
 	`, tableName)
-	
+
 	if err := s.conn.Exec(ctx, query); err != nil {
 		return fmt.Errorf("failed to create table %s: %w", tableName, err)
 	}
-	
+
+	// Attempt to add markdown_body column if it doesn't exist (for existing tables)
+	alterQuery := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS markdown_body String CODEC(ZSTD(1))`, tableName)
+	_ = s.conn.Exec(ctx, alterQuery) // Ignore error if column already exists
+
 	return nil
 }

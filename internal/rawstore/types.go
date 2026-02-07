@@ -8,4 +8,5 @@ type RawWebPage struct {
 	ScrapedAt  time.Time `ch:"scraped_at"`
 	StatusCode uint16    `ch:"http_status"`
 	Body       string    `ch:"html_body"`
+	Markdown   string    `ch:"markdown_body"`
 }
