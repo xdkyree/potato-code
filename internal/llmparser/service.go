@@ -204,6 +204,10 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 
 // analyzeChunk processes a single chunk of content
 func (s *OllamaService) analyzeChunk(ctx context.Context, chunk string, keywords []string, chunkNum, totalChunks int) (*ThreatIntel, error) {
+	// Create a per-chunk timeout context (5 minutes per chunk)
+	chunkCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
+	defer cancel()
+
 	// Build prompt with chunk info
 	prompt := buildChunkPrompt(chunk, keywords, chunkNum, totalChunks)
 
@@ -234,7 +238,7 @@ func (s *OllamaService) analyzeChunk(ctx context.Context, chunk string, keywords
 	// Ollama API URL
 	apiURL := fmt.Sprintf("%s/api/generate", s.url)
 
-	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(chunkCtx, "POST", apiURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

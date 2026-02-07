@@ -207,10 +207,8 @@ func main() {
 			continue
 		}
 
-		// Parse with LLM
-		parseCtx, cancel := context.WithTimeout(ctx, 240*time.Second)
-		result, err := llmService.Analyze(parseCtx, job.URL, content, seederKeywords)
-		cancel()
+		// Parse with LLM (no timeout here - individual chunks have their own timeouts)
+		result, err := llmService.Analyze(ctx, job.URL, content, seederKeywords)
 
 		if err != nil {
 			log.Printf("  Error parsing with LLM: %v", err)
