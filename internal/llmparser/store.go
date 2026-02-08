@@ -52,7 +52,12 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 			threat_level String,
 			service_type Array(String),
 			source_chunk String,
-			confidence String
+			confidence String,
+			
+			chunk_index UInt16 DEFAULT 0,
+			total_chunks UInt16 DEFAULT 1,
+			chunk_method String DEFAULT 'unknown',
+			ioc_locations_count UInt16 DEFAULT 0
 		) ENGINE = MergeTree()
 		ORDER BY extracted_at
 	`, tableName)
@@ -67,8 +72,8 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 // Insert inserts a single extracted record
 func (s *Store) Insert(ctx context.Context, tableName string, data *LLMExtracted) error {
 	query := fmt.Sprintf(`
-		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence, chunk_index, total_chunks, chunk_method, ioc_locations_count)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, tableName)
 
 	return s.conn.Exec(ctx, query,
@@ -85,6 +90,10 @@ func (s *Store) Insert(ctx context.Context, tableName string, data *LLMExtracted
 		data.ServiceType,
 		data.SourceChunk,
 		data.Confidence,
+		data.ChunkIndex,
+		data.TotalChunks,
+		data.ChunkMethod,
+		data.IOCLocationsCount,
 	)
 }
 
@@ -95,7 +104,7 @@ func (s *Store) InsertBatch(ctx context.Context, tableName string, data []LLMExt
 	}
 
 	batch, err := s.conn.PrepareBatch(ctx, fmt.Sprintf(`
-		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence)
+		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence, chunk_index, total_chunks, chunk_method, ioc_locations_count)
 	`, tableName))
 	if err != nil {
 		return fmt.Errorf("prepare batch: %w", err)
@@ -116,6 +125,10 @@ func (s *Store) InsertBatch(ctx context.Context, tableName string, data []LLMExt
 			item.ServiceType,
 			item.SourceChunk,
 			item.Confidence,
+			item.ChunkIndex,
+			item.TotalChunks,
+			item.ChunkMethod,
+			item.IOCLocationsCount,
 		)
 		if err != nil {
 			return fmt.Errorf("append to batch: %w", err)

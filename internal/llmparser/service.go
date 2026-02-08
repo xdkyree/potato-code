@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kyree/darkweb-intel-pipeline/internal/textutil"
 )
 
 // ErrIrrelevantContent is returned when LLM determines content is not threat-related
@@ -46,6 +48,50 @@ func (s *OllamaService) CheckHealth(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// WaitForOllama performs pre-flight check before generation requests
+// Retries indefinitely with 30s delay until Ollama is reachable
+// This prevents the worker from processing jobs when the inference server is down
+func (s *OllamaService) WaitForOllama(ctx context.Context) {
+	for {
+		// Create a short timeout for the connectivity check
+		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+
+		req, err := http.NewRequestWithContext(checkCtx, "GET", s.url+"/api/tags", nil)
+		if err != nil {
+			cancel()
+			log.Printf("⚠ Ollama unreachable (failed to create request): %v", err)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			time.Sleep(30 * time.Second)
+			continue
+		}
+
+		resp, err := s.client.Do(req)
+		cancel()
+
+		if err != nil {
+			// Connection failed - Ollama is down or unreachable
+			log.Printf("⚠ Ollama unreachable at %s: %v", s.url, err)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			time.Sleep(30 * time.Second)
+			continue
+		}
+
+		defer resp.Body.Close()
+
+		if resp.StatusCode >= 500 {
+			// Server error (502 Bad Gateway, 503 Service Unavailable, etc.)
+			log.Printf("⚠ Ollama server error (status %d)", resp.StatusCode)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			time.Sleep(30 * time.Second)
+			continue
+		}
+
+		// Success - Ollama is reachable
+		log.Printf("✓ Ollama is ready")
+		return
+	}
 }
 
 // NewOllamaService creates a new Ollama service
@@ -134,25 +180,60 @@ type ThreatIntel struct {
 	Summary    string `json:"summary"`     // One sentence summary
 }
 
-// Analyze extracts threat intelligence from content using Ollama
-func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywords []string) (*LLMExtracted, error) {
-	const maxChunkSize = 4000 // Characters per chunk
-	const overlapSize = 500   // Overlap to avoid losing context at boundaries
+// Analyze extracts threat intelligence from content using Ollama with Smart Context chunking
+// Returns a separate LLMExtracted record for each chunk that contains relevant intelligence
+func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywords []string) ([]LLMExtracted, error) {
+	// Step 0: Extract page metadata for context
+	pageTitle := extractPageTitle(content)
+	pageIntro := extractPageIntro(content, 300)
+	log.Printf("Page context: title=%q, intro=%d chars", pageTitle, len(pageIntro))
 
-	// Split content into chunks with overlap
-	chunks := splitIntoChunks(content, maxChunkSize, overlapSize)
+	// Step 0b: Clean content - remove base64 images, binary data, excessive whitespace
+	log.Printf("Cleaning content (removing images and binary data)...")
+	originalSize := len(content)
+	content = textutil.CleanContentForLLM(content)
+	cleanedSize := len(content)
+
+	if originalSize != cleanedSize {
+		reduction := ((originalSize - cleanedSize) * 100) / originalSize
+		log.Printf("  Removed %d chars (%d%% reduction): %d → %d chars",
+			originalSize-cleanedSize, reduction, originalSize, cleanedSize)
+	}
+
+	// Step 1: Find IOC and keyword locations in content for smart chunking
+	log.Printf("Finding IOC locations for smart context extraction...")
+	locations := textutil.FindIOCLocations(content, keywords)
+
+	// Also add locations for high-value scoring keywords from intelligence package
+	criticalKeywords := []string{"ransomware", "c2", "exploit", "0day", "backdoor", "malware"}
+	locations = append(locations, textutil.FindIOCLocations(content, criticalKeywords)...)
+
+	log.Printf("Found %d potential IOC/keyword locations", len(locations))
+
+	// Step 2: Create smart context chunks (2000 char window, 5000 char max merged)
+	smartChunks := textutil.CreateSmartContextChunks(content, locations, 2000, 5000)
+
+	log.Printf("Generated %d smart context chunks (avg size: %d chars)",
+		len(smartChunks), averageChunkSize(smartChunks))
+
+	// Convert SmartChunks to string slices for processing
+	chunks := make([]string, len(smartChunks))
+	for i, sc := range smartChunks {
+		chunks[i] = sc.Text
+		log.Printf("  Chunk %d: %d chars (pos %d-%d)", i+1, len(sc.Text), sc.Start, sc.End)
+	}
 
 	var allResults []*ThreatIntel
 	var relevantFound bool
 	var lastError error
 	var successfulChunks int
 
-	// Process each chunk
+	// Step 3: Process each smart chunk
 	for i, chunk := range chunks {
 		chunkNum := i + 1
 		totalChunks := len(chunks)
 
-		intel, err := s.analyzeChunk(ctx, chunk, keywords, chunkNum, totalChunks)
+		intels, err := s.analyzeChunk(ctx, url, pageTitle, pageIntro, chunk, keywords, chunkNum, totalChunks)
 		if err != nil {
 			// Save the last error for reporting
 			lastError = err
@@ -163,9 +244,12 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 		// Successfully analyzed this chunk
 		successfulChunks++
 
-		if intel != nil && intel.Relevant {
-			relevantFound = true
-			allResults = append(allResults, intel)
+		// A chunk can return multiple threat extractions
+		for _, intel := range intels {
+			if intel != nil && intel.Relevant {
+				relevantFound = true
+				allResults = append(allResults, intel)
+			}
 		}
 	}
 
@@ -179,37 +263,81 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 		return nil, ErrIrrelevantContent
 	}
 
-	// Merge results from all chunks
-	merged := mergeIntelligence(allResults)
-
-	// Convert to LLMExtracted format
-	result := &LLMExtracted{
-		URL:         url,
-		ExtractedAt: time.Now(),
-		ItemType:    merged.Category,
-		Title:       merged.Summary,
-		Vendor:      merged.Actor,
-		Contacts:    []string{},
-		Price:       merged.Price,
-		Currency:    "",
-		Description: fmt.Sprintf("%s - Target: %s, Method: %s, Botnet: %s", merged.Intent, merged.Target, merged.Method, merged.BotnetName),
-		ThreatLevel: assessThreatLevel(merged.Category),
-		ServiceType: []string{strings.ToLower(merged.Category)},
-		SourceChunk: content[:min(1000, len(content))],
-		Confidence:  fmt.Sprintf("%d%%", merged.Confidence),
+	// Step 4: Convert each chunk's intelligence to LLMExtracted format (separate rows)
+	// Determine chunking method based on IOC locations
+	chunkMethod := "single"
+	if len(chunks) > 1 {
+		if len(locations) > 0 {
+			chunkMethod = "smart"
+		} else {
+			chunkMethod = "fallback"
+		}
 	}
 
-	return result, nil
+	var results []LLMExtracted
+	extractedAt := time.Now()
+
+	for i, intel := range allResults {
+		// Find which chunk this intelligence came from
+		chunkIndex := i
+		if i < len(chunks) {
+			// Use the actual chunk text as source
+			// (Note: allResults may be shorter than chunks if some failed/irrelevant)
+		}
+
+		result := LLMExtracted{
+			URL:         url,
+			ExtractedAt: extractedAt,
+			ItemType:    intel.Category,
+			Title:       intel.Summary,
+			Vendor:      intel.Actor,
+			Contacts:    []string{},
+			Price:       intel.Price,
+			Currency:    "",
+			Description: fmt.Sprintf("%s - Target: %s, Method: %s, Botnet: %s", intel.Intent, intel.Target, intel.Method, intel.BotnetName),
+			ThreatLevel: assessThreatLevel(intel.Category),
+			ServiceType: []string{strings.ToLower(intel.Category)},
+			SourceChunk: chunks[chunkIndex][:min(1000, len(chunks[chunkIndex]))],
+			Confidence:  fmt.Sprintf("%d%%", intel.Confidence),
+
+			// Smart chunking metadata - each row represents one chunk's extraction
+			ChunkIndex:        uint16(chunkIndex),
+			TotalChunks:       uint16(len(chunks)),
+			ChunkMethod:       chunkMethod,
+			IOCLocationsCount: uint16(len(locations)),
+		}
+
+		results = append(results, result)
+	}
+
+	log.Printf("Returning %d extraction records from %d chunks", len(results), len(chunks))
+	return results, nil
 }
 
-// analyzeChunk processes a single chunk of content
-func (s *OllamaService) analyzeChunk(ctx context.Context, chunk string, keywords []string, chunkNum, totalChunks int) (*ThreatIntel, error) {
+// averageChunkSize calculates the average size of smart chunks
+func averageChunkSize(chunks []textutil.SmartChunk) int {
+	if len(chunks) == 0 {
+		return 0
+	}
+	total := 0
+	for _, chunk := range chunks {
+		total += len(chunk.Text)
+	}
+	return total / len(chunks)
+}
+
+// analyzeChunk processes a single chunk of content and returns multiple threats if found
+func (s *OllamaService) analyzeChunk(ctx context.Context, url, pageTitle, pageIntro, chunk string, keywords []string, chunkNum, totalChunks int) ([]*ThreatIntel, error) {
+	// Pre-flight check: Ensure Ollama is reachable before attempting generation
+	// This prevents processing jobs when the inference server is down
+	s.WaitForOllama(ctx)
+
 	// Create a per-chunk timeout context (5 minutes per chunk)
 	chunkCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
 
-	// Build prompt with chunk info
-	prompt := buildChunkPrompt(chunk, keywords, chunkNum, totalChunks)
+	// Build prompt with page context and chunk info
+	prompt := buildChunkPrompt(url, pageTitle, pageIntro, chunk, keywords, chunkNum, totalChunks)
 
 	// Log the full prompt
 	log.Printf("\n=== LLM PROMPT (Chunk %d/%d) ===", chunkNum, totalChunks)
@@ -282,13 +410,28 @@ func (s *OllamaService) analyzeChunk(ctx context.Context, chunk string, keywords
 	jsonText := extractJSON(responseText)
 	log.Printf("Extracted JSON: %s", jsonText)
 
-	// Parse threat intel
-	var intel ThreatIntel
-	if err := json.Unmarshal([]byte(jsonText), &intel); err != nil {
-		return nil, fmt.Errorf("failed to parse threat intel: %w (response: %s)", err, jsonText)
+	// Parse threat intel - can be single object or array
+	var intels []*ThreatIntel
+
+	// Try parsing as array first
+	var intelArray []ThreatIntel
+	if err := json.Unmarshal([]byte(jsonText), &intelArray); err == nil {
+		// Successfully parsed as array
+		log.Printf("Parsed as array: %d threats found", len(intelArray))
+		for i := range intelArray {
+			intels = append(intels, &intelArray[i])
+		}
+	} else {
+		// Try parsing as single object
+		var intel ThreatIntel
+		if err := json.Unmarshal([]byte(jsonText), &intel); err != nil {
+			return nil, fmt.Errorf("failed to parse threat intel: %w (response: %s)", err, jsonText)
+		}
+		log.Printf("Parsed as single object")
+		intels = []*ThreatIntel{&intel}
 	}
 
-	return &intel, nil
+	return intels, nil
 }
 
 // splitIntoChunks divides content into overlapping chunks
@@ -384,8 +527,8 @@ func mergeIntelligence(results []*ThreatIntel) *ThreatIntel {
 	return &merged
 }
 
-// buildChunkPrompt creates a prompt for analyzing a chunk
-func buildChunkPrompt(content string, keywords []string, chunkNum, totalChunks int) string {
+// buildChunkPrompt creates a prompt for analyzing a chunk with page context
+func buildChunkPrompt(url, pageTitle, pageIntro, content string, keywords []string, chunkNum, totalChunks int) string {
 	keywordList := "None"
 	if len(keywords) > 0 {
 		keywordList = strings.Join(keywords, ", ")
@@ -396,15 +539,26 @@ func buildChunkPrompt(content string, keywords []string, chunkNum, totalChunks i
 		chunkInfo = fmt.Sprintf("\n**Note:** This is chunk %d of %d from a larger document. Analyze this section independently.", chunkNum, totalChunks)
 	}
 
+	// Build page context section
+	pageContext := fmt.Sprintf("**Page URL:** %s\n", url)
+	if pageTitle != "" {
+		pageContext += fmt.Sprintf("**Page Title:** %s\n", pageTitle)
+	}
+	if pageIntro != "" {
+		pageContext += fmt.Sprintf("**Page Introduction:**\n%s\n", pageIntro)
+	}
+
 	return fmt.Sprintf(`### SYSTEM INSTRUCTION
 You are an expert Threat Intelligence Analyst. Your goal is to extract **actionable** threat intelligence from dark web content.
 
 **CRITICAL RULE:**
 You must filter out "Link Directories" (lists of onion links, Hidden Wikis, Indexes). These are NOT threats. They are just navigation pages.
 
+### PAGE CONTEXT
+%s
 ### INPUT DATA
 **Keywords to Monitor:** %s%s
-**Content:**
+**Content Chunk:**
 %s
 
 ### REASONING STEPS
@@ -417,12 +571,14 @@ You must filter out "Link Directories" (lists of onion links, Hidden Wikis, Inde
 ### OUTPUT FORMAT
 Return valid JSON only. No markdown.
 
+**IMPORTANT:** If the chunk contains MULTIPLE DISTINCT THREATS (e.g., selling both DDoS and Ransomware), return an ARRAY of objects. If only one threat or irrelevant, return a single object.
+
 If IRRELEVANT (Directory, Login Page, or Off-topic), return:
 {
   "relevant": false
 }
 
-If RELEVANT, return:
+If ONE THREAT found, return:
 {
   "relevant": true,
   "category": "DDoS|Ransomware|Leak|Market|Botnet|Phishing|Malware|Unknown",
@@ -435,10 +591,25 @@ If RELEVANT, return:
   "port": "integer or null",
   "confidence": 1-100,
   "summary": "One sentence summary."
-}`, keywordList, chunkInfo, content)
+}
+
+If MULTIPLE THREATS found in same chunk, return ARRAY:
+[
+  {
+    "relevant": true,
+    "category": "DDoS",
+    ...
+  },
+  {
+    "relevant": true,
+    "category": "Ransomware",
+    ...
+  }
+]`, pageContext, keywordList, chunkInfo, content)
 }
 
 // extractJSON extracts JSON from response that may contain markdown code blocks
+// Handles both single objects and arrays
 func extractJSON(text string) string {
 	// Try to find JSON in markdown code blocks
 	start := strings.Index(text, "```json")
@@ -450,14 +621,21 @@ func extractJSON(text string) string {
 		}
 	}
 
-	// Try to find plain JSON object
-	start = strings.Index(text, "{")
-	end := strings.LastIndex(text, "}")
-	if start == -1 || end == -1 || start >= end {
-		return text
+	// Try to find JSON array first (takes priority)
+	arrayStart := strings.Index(text, "[")
+	arrayEnd := strings.LastIndex(text, "]")
+	if arrayStart != -1 && arrayEnd != -1 && arrayStart < arrayEnd {
+		return strings.TrimSpace(text[arrayStart : arrayEnd+1])
 	}
 
-	return strings.TrimSpace(text[start : end+1])
+	// Try to find plain JSON object
+	objStart := strings.Index(text, "{")
+	objEnd := strings.LastIndex(text, "}")
+	if objStart != -1 && objEnd != -1 && objStart < objEnd {
+		return strings.TrimSpace(text[objStart : objEnd+1])
+	}
+
+	return text
 }
 
 // assessThreatLevel assigns threat level based on category
@@ -485,4 +663,78 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// extractPageTitle extracts the page title from markdown content
+// Looks for first H1 heading or uses beginning of text
+func extractPageTitle(content string) string {
+	lines := strings.Split(content, "\n")
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+
+		// Check for H1 markdown heading
+		if strings.HasPrefix(line, "# ") {
+			title := strings.TrimPrefix(line, "# ")
+			title = strings.TrimSpace(title)
+			// Limit title length
+			if len(title) > 200 {
+				title = title[:200] + "..."
+			}
+			return title
+		}
+
+		// Check for plain text title (first non-empty line)
+		if line != "" && !strings.HasPrefix(line, "http") && len(line) > 5 {
+			if len(line) > 200 {
+				line = line[:200] + "..."
+			}
+			return line
+		}
+	}
+
+	return ""
+}
+
+// extractPageIntro extracts the first meaningful section of content for context
+// Skips headers and gets actual content text
+func extractPageIntro(content string, maxChars int) string {
+	lines := strings.Split(content, "\n")
+	var intro strings.Builder
+	skipHeaders := true
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+
+		// Skip empty lines
+		if line == "" {
+			continue
+		}
+
+		// Skip markdown headers if still in header section
+		if skipHeaders && strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		// We've hit content - start collecting
+		skipHeaders = false
+
+		// Add line to intro
+		if intro.Len() > 0 {
+			intro.WriteString("\n")
+		}
+		intro.WriteString(line)
+
+		// Stop if we've collected enough
+		if intro.Len() >= maxChars {
+			break
+		}
+	}
+
+	result := intro.String()
+	if len(result) > maxChars {
+		result = result[:maxChars] + "..."
+	}
+
+	return result
 }

@@ -28,6 +28,15 @@ type HardIOCRecord struct {
 	IPAddresses     string    `ch:"ip_addresses"`   // JSON array
 	TotalIndicators int       `ch:"total_indicators"`
 	ShouldRunLLM    bool      `ch:"should_run_llm"` // Whether LLM was triggered
+
+	// Density-based scoring fields
+	ThreatScore         uint16            `ch:"threat_score"`
+	CriticalThreatScore uint16            `ch:"critical_threat_score"`
+	HighInterestScore   uint16            `ch:"high_interest_score"`
+	CommerceScore       uint16            `ch:"commerce_score"`
+	IOCScore            uint16            `ch:"ioc_score"`
+	MatchedKeywords     []string          `ch:"matched_keywords"`
+	KeywordOccurrences  map[string]uint32 `ch:"keyword_occurrences"`
 }
 
 func main() {
@@ -213,18 +222,18 @@ func main() {
 
 		// Check seeder keywords - can trigger OR boost score
 		if len(seederKeywords) > 0 && containsAnyKeyword(content, seederKeywords) {
-			// Seeder keyword base score (300) + IOC score
-			seederScore := 300 + decision.IOCScore
+			// Seeder keyword base score (100) + IOC score
+			// This is lower than Critical Threat cap (200) but ensures discovery of new terms
+			seederScore := 100 + decision.IOCScore
 
 			if !decision.ShouldAnalyze {
-				// Seeder keyword triggers analysis when IOC score was below threshold
+				// Seeder keyword triggers analysis when score was below threshold
 				decision.ShouldAnalyze = true
-				decision.Reason = "Seeder keyword"
+				decision.Reason = "Seeder keyword (dynamic)"
 				decision.Score = seederScore
 				log.Printf("  → LLM trigger: seeder keywords (score: %d)", seederScore)
 			} else if seederScore > decision.Score {
 				// Seeder keyword boosts score if it would be higher than current
-				// (e.g., IOC-only trigger with low score can be boosted by seeder keyword)
 				oldScore := decision.Score
 				decision.Score = seederScore
 				decision.Reason = "Seeder keyword + " + decision.Reason
@@ -270,6 +279,15 @@ func main() {
 			IPAddresses:     string(ipsJSON),
 			TotalIndicators: hardIOCs.Count(),
 			ShouldRunLLM:    decision.ShouldAnalyze,
+
+			// Scoring fields from Intelligence Sentry
+			ThreatScore:         uint16(decision.Score),
+			CriticalThreatScore: uint16(decision.CriticalThreatScore),
+			HighInterestScore:   uint16(decision.HighInterestScore),
+			CommerceScore:       uint16(decision.CommerceScore),
+			IOCScore:            uint16(decision.IOCScore),
+			MatchedKeywords:     decision.MatchedKeywords,
+			KeywordOccurrences:  decision.KeywordOccurrences,
 		}
 
 		batchRows = append(batchRows, record)
@@ -296,7 +314,15 @@ func ensureHardIOCTable(ctx context.Context, store *rawstore.ClickHouseStore, ta
 			telegram String,
 			ip_addresses String,
 			total_indicators UInt32,
-			should_run_llm Bool
+			should_run_llm Bool,
+			
+			threat_score UInt16 DEFAULT 0,
+			critical_threat_score UInt16 DEFAULT 0,
+			high_interest_score UInt16 DEFAULT 0,
+			commerce_score UInt16 DEFAULT 0,
+			ioc_score UInt16 DEFAULT 0,
+			matched_keywords Array(String) DEFAULT [],
+			keyword_occurrences Map(String, UInt32) DEFAULT map()
 		) ENGINE = MergeTree
 		ORDER BY (extracted_at, url)
 		SETTINGS index_granularity = 8192

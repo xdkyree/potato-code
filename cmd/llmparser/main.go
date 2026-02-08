@@ -208,7 +208,7 @@ func main() {
 		}
 
 		// Parse with LLM (no timeout here - individual chunks have their own timeouts)
-		result, err := llmService.Analyze(ctx, job.URL, content, seederKeywords)
+		results, err := llmService.Analyze(ctx, job.URL, content, seederKeywords)
 
 		if err != nil {
 			log.Printf("  Error parsing with LLM: %v", err)
@@ -234,19 +234,22 @@ func main() {
 			continue
 		}
 
-		if result == nil {
-			log.Printf("  No threat intelligence extracted (unexpected nil result)")
+		if len(results) == 0 {
+			log.Printf("  No threat intelligence extracted (unexpected empty results)")
 			// Mark as processed to avoid retry loop
 			queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
 			queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 			continue
 		}
 
-		log.Printf("  ✓ Extracted: type=%s, threat=%s, confidence=%s", result.ItemType, result.ThreatLevel, result.Confidence)
-		log.Printf("    Vendor=%s, Price=%s, Title=%s", result.Vendor, result.Price, result.Title)
+		log.Printf("  ✓ Extracted %d records from document:", len(results))
+		for i, result := range results {
+			log.Printf("    [%d/%d] type=%s, threat=%s, confidence=%s", i+1, len(results), result.ItemType, result.ThreatLevel, result.Confidence)
+			log.Printf("           Vendor=%s, Price=%s, Title=%s", result.Vendor, result.Price, result.Title)
+		}
 
-		// Add to batch
-		batch = append(batch, *result)
+		// Add all results to batch (separate row for each chunk extraction)
+		batch = append(batch, results...)
 
 		// Mark as processed
 		_, err = queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
