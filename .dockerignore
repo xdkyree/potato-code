@@ -10,18 +10,36 @@
 
 # Documentation (not needed in container)
 *.md
-!README.md
 
 # Local data (mount as volumes instead)
 data/
+
+# Compiled binaries - never needed in build context
 bin/
-
-# Environment files with secrets
-.env
-.env.local
-
-# Build artifacts
+extractor
+crawler
+seeder
+llmparser
+cleanup
+populate-hashes
 *.exe
 *.dll
 *.so
 *.dylib
+
+# Dump / export files
+*.txt
+!hazmat_terms.txt
+
+# Runtime config not needed in Go build containers
+clickhouse-config/
+run-*.sh
+
+# Environment files with secrets
+.env
+.env.*
+
+# Logs and profiling artifacts
+*.log
+*.out
+*.prof

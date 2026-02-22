@@ -131,9 +131,6 @@ func (m *Monitor) processURL(u string) {
 			Depth: 0, // Depth 0 implies this is a seed
 		}
 
-		// Push to queue
-		// Using the JSON marshal manually as Push expects interface{} but queue.Client uses json.Marshal
-		// Wait, queue.Push does json.Marshal internally.
 		if err := m.queue.Push(queue.QueueURLsToCrawl, job); err != nil {
 			log.Printf("Failed to push %s to queue: %v", u, err)
 			return

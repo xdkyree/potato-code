@@ -1,10 +1,16 @@
 package extractor
 
 import (
+	"regexp"
 	"strings"
 
 	md "github.com/JohannesKaufmann/html-to-markdown"
 	"github.com/JohannesKaufmann/html-to-markdown/plugin"
+)
+
+var (
+	excessiveNewlines = regexp.MustCompile(`\n{3,}`)
+	multipleSpaces    = regexp.MustCompile(`  +`)
 )
 
 // HTMLToMarkdown converts HTML content to clean markdown for LLM analysis
@@ -28,10 +34,8 @@ func HTMLToMarkdown(html string) (string, error) {
 
 // cleanMarkdown removes excessive whitespace and formatting issues
 func cleanMarkdown(md string) string {
-	// Remove excessive newlines (more than 2 consecutive)
-	for strings.Contains(md, "\n\n\n") {
-		md = strings.ReplaceAll(md, "\n\n\n", "\n\n")
-	}
+	// Collapse runs of 3+ newlines down to 2
+	md = excessiveNewlines.ReplaceAllString(md, "\n\n")
 
 	// Remove leading/trailing whitespace
 	md = strings.TrimSpace(md)
@@ -119,10 +123,8 @@ func removeMarkdownFormatting(md string) string {
 		text = text[:start] + linkText + text[start+mid+end+1:]
 	}
 
-	// Clean up whitespace
-	for strings.Contains(text, "  ") {
-		text = strings.ReplaceAll(text, "  ", " ")
-	}
+	// Collapse multiple spaces
+	text = multipleSpaces.ReplaceAllString(text, " ")
 
 	return strings.TrimSpace(text)
 }

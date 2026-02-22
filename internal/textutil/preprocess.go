@@ -1,9 +1,6 @@
 package textutil
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 var (
 	// Regex patterns for content that should be removed before LLM processing
@@ -63,47 +60,4 @@ func isLikelyBase64(s string) bool {
 	// If >95% of chars are base64-compatible, it's likely base64
 	ratio := float64(base64Chars) / float64(len(s))
 	return ratio > 0.95
-}
-
-// FindKeywordLocationsWithBoundaries finds keyword locations using word boundaries
-// This prevents matching "ddos" inside "abcddosxyz" or base64 strings
-func FindKeywordLocationsWithBoundaries(text string, keywords []string) []int {
-	locations := make([]int, 0)
-	textLower := strings.ToLower(text)
-
-	for _, keyword := range keywords {
-		keywordLower := strings.ToLower(keyword)
-		index := 0
-
-		for {
-			pos := strings.Index(textLower[index:], keywordLower)
-			if pos == -1 {
-				break
-			}
-
-			actualPos := index + pos
-
-			// Check word boundaries
-			isWordStart := actualPos == 0 || !isWordCharRune(rune(textLower[actualPos-1]))
-			isWordEnd := actualPos+len(keywordLower) >= len(textLower) ||
-				!isWordCharRune(rune(textLower[actualPos+len(keywordLower)]))
-
-			if isWordStart && isWordEnd {
-				locations = append(locations, actualPos)
-			}
-
-			index = actualPos + len(keywordLower)
-		}
-	}
-
-	return locations
-}
-
-// isWordCharRune checks if a rune is alphanumeric or underscore (word char)
-// Hyphens are NOT word chars, so they act as boundaries
-func isWordCharRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') ||
-		(r >= 'A' && r <= 'Z') ||
-		(r >= '0' && r <= '9') ||
-		r == '_'
 }

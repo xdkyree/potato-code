@@ -6,68 +6,34 @@ import (
 	"time"
 )
 
+// CriticalThreatKeywords contains keywords used for threat content pre-filtering
+var CriticalThreatKeywords = []string{
+	"ddos", "ransomware", "botnet", "exploit", "malware", "phishing",
+	"c2", "c&c", "0day", "zero-day", "backdoor", "trojan", "rat",
+	"credential", "dump", "leak", "breach", "stolen", "hacked",
+	"bitcoin", "btc", "monero", "crypto", "escrow",
+	"carding", "cvv", "fullz", "dumps", "bins",
+}
+
 // Config holds all configuration for the pipeline components.
 type Config struct {
-	Tor        TorConfig
-	Scraper    ScraperConfig
-	Translator TranslatorConfig
-	OpenCTI    OpenCTIConfig
+	Filter FilterConfig
 }
 
-// TorConfig holds Tor SOCKS5 proxy configuration.
-type TorConfig struct {
-	SocksHost string
-	SocksPort int
-	UserAgent string
-}
-
-// ScraperConfig holds scraper-specific settings.
-type ScraperConfig struct {
-	Workers   int
-	Timeout   time.Duration
-	InputFile string
-	OutputDir string
-}
-
-// TranslatorConfig holds translator-specific settings.
-type TranslatorConfig struct {
-	APIURL     string // LibreTranslate API URL
-	TargetLang string // Target language code (e.g., "en")
-	InputDir   string // Directory to read parsed files from
-	OutputDir  string // Directory to write translated files to
-	BatchSize  int    // Number of texts to translate in one batch
-}
-
-// OpenCTIConfig holds OpenCTI API configuration.
-type OpenCTIConfig struct {
-	URL   string
-	Token string
+// FilterConfig holds filter-specific settings.
+type FilterConfig struct {
+	HazmatFilePath     string        // Path to hazmat terms file
+	DynamicKeywordsKey string        // Redis key for dynamic keywords set
+	SimhashTTL         time.Duration // TTL for simhash entries in Redis
 }
 
 // Load reads configuration from environment variables with sensible defaults.
 func Load() Config {
 	return Config{
-		Tor: TorConfig{
-			SocksHost: getEnv("TOR_SOCKS_HOST", "127.0.0.1"),
-			SocksPort: getEnvInt("TOR_SOCKS_PORT", 9050),
-			UserAgent: getEnv("TOR_USER_AGENT", "Mozilla/5.0 (Windows NT 10.0; rv:102.0) Gecko/20100101 Firefox/102.0"),
-		},
-		Scraper: ScraperConfig{
-			Workers:   getEnvInt("SCRAPER_WORKERS", 5),
-			Timeout:   getEnvDuration("SCRAPER_TIMEOUT", 60*time.Second),
-			InputFile: getEnv("SCRAPER_INPUT", "targets.txt"),
-			OutputDir: getEnv("SCRAPER_OUTPUT", "data/raw"),
-		},
-		Translator: TranslatorConfig{
-			APIURL:     getEnv("TRANSLATOR_API_URL", "http://libretranslate:5000"),
-			TargetLang: getEnv("TRANSLATOR_TARGET_LANG", "en"),
-			InputDir:   getEnv("TRANSLATOR_INPUT", "data/parsed"),
-			OutputDir:  getEnv("TRANSLATOR_OUTPUT", "data/translated"),
-			BatchSize:  getEnvInt("TRANSLATOR_BATCH_SIZE", 10),
-		},
-		OpenCTI: OpenCTIConfig{
-			URL:   getEnv("OPENCTI_URL", "http://localhost:8080"),
-			Token: getEnv("OPENCTI_TOKEN", ""),
+		Filter: FilterConfig{
+			HazmatFilePath:     GetEnv("FILTER_HAZMAT_FILE", "hazmat_terms.txt"),
+			DynamicKeywordsKey: GetEnv("FILTER_DYNAMIC_KEYWORDS_KEY", "filter:dynamic_keywords"),
+			SimhashTTL:         getEnvDuration("FILTER_SIMHASH_TTL", 7*24*time.Hour),
 		},
 	}
 }
@@ -78,11 +44,6 @@ func GetEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
-}
-
-// getEnv is deprecated, use GetEnv instead.
-func getEnv(key, defaultValue string) string {
-	return GetEnv(key, defaultValue)
 }
 
 // getEnvInt retrieves an integer environment variable or returns a default value.

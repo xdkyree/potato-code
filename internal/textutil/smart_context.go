@@ -110,13 +110,6 @@ func CreateSmartContextChunks(text string, locations []int, windowSize, maxChunk
 
 	// Step 5: Limit total number of chunks to avoid token explosion
 	if len(merged) > 20 {
-		// Keep first 10 and last 10 chunks, or distribute evenly
-		merged = selectRepresentativeChunks(merged, 20)
-	}
-
-	// Step 5: Limit total number of chunks to avoid token explosion
-	if len(merged) > 20 {
-		// Keep first 10 and last 10 chunks, or distribute evenly
 		merged = selectRepresentativeChunks(merged, 20)
 	}
 
@@ -391,20 +384,4 @@ func isAlphanumericString(s string) bool {
 		}
 	}
 	return true
-}
-
-// min returns the minimum of two integers
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-// max returns the maximum of two integers
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

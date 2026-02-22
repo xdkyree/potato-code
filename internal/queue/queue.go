@@ -12,29 +12,21 @@ import (
 
 // Queue names used throughout the pipeline
 const (
-	QueueURLsToCrawl      = "queue:urls_to_crawl"
-	QueueURLsToScrape     = "queue:urls_to_scrape"
-	QueueFilesToParse     = "queue:files_to_parse"
-	QueueFilesToTranslate = "queue:files_to_translate"
-	QueueFilesToExtract   = "queue:files_to_extract"
-	QueueFilesToAnalyze   = "queue:files_to_analyze"
-	QueueRawToLLM         = "queue:raw_to_llm"
+	QueueURLsToCrawl    = "queue:urls_to_crawl"
+	QueueFilesToExtract = "queue:files_to_extract"
+	QueueRawToLLM       = "queue:raw_to_llm"
 
 	// Retry queues (sorted sets with timestamp as score)
-	RetryURLsToCrawl      = "retry:urls_to_crawl"
-	RetryFilesToExtract   = "retry:files_to_extract"
-	RetryFilesToTranslate = "retry:files_to_translate"
-	RetryFilesToParse     = "retry:files_to_parse"
-	RetryRawToLLM         = "retry:raw_to_llm"
+	RetryURLsToCrawl    = "retry:urls_to_crawl"
+	RetryFilesToExtract = "retry:files_to_extract"
+	RetryRawToLLM       = "retry:raw_to_llm"
 
 	// Sets for deduplication
-	SetProcessedURLs   = "set:processed_urls"
-	SetCrawledURLs     = "set:crawled_urls"
-	SetQueuedCrawlURLs = "set:queued_crawl_urls" // Track URLs in crawl queue
-	SetProcessedFiles  = "set:processed_files"
-	SetExtractQueued   = "set:extract_queued" // Track URLs queued for extraction
-	SetLLMQueued       = "set:llm_queued"     // Track URLs queued for LLM
-	SetLLMProcessed    = "set:llm_processed"  // Track URLs processed by LLM
+	SetCrawledURLs        = "set:crawled_urls"
+	SetCrawledContentHash = "set:crawled_content_hash"
+	SetExtractQueued      = "set:extract_queued"
+	SetLLMQueued          = "set:llm_queued"
+	SetLLMProcessed       = "set:llm_processed"
 )
 
 // Retry configuration
@@ -93,45 +85,24 @@ func (c *Client) Push(queueName string, data interface{}) error {
 	return c.redis.RPush(c.ctx, queueName, jsonData).Err()
 }
 
-// Pop removes and returns an item from a queue (blocking with timeout)
-// Returns nil if queue is empty after timeout
-func (c *Client) Pop(queueName string, timeout time.Duration) ([]byte, error) {
+// PopJSON pops and unmarshals JSON data from a queue (blocking with timeout).
+// Returns (false, nil) if the queue is empty after the timeout.
+func (c *Client) PopJSON(queueName string, timeout time.Duration, dest interface{}) (bool, error) {
 	result, err := c.redis.BLPop(c.ctx, timeout, queueName).Result()
 	if err == redis.Nil {
-		return nil, nil // Queue empty
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to pop from queue: %w", err)
-	}
-
-	// BLPop returns [queueName, value]
-	if len(result) < 2 {
-		return nil, fmt.Errorf("unexpected result format")
-	}
-
-	return []byte(result[1]), nil
-}
-
-// PopJSON pops and unmarshals JSON data
-func (c *Client) PopJSON(queueName string, timeout time.Duration, dest interface{}) (bool, error) {
-	data, err := c.Pop(queueName, timeout)
-	if err != nil {
-		return false, err
-	}
-	if data == nil {
 		return false, nil // Queue empty
 	}
-
-	if err := json.Unmarshal(data, dest); err != nil {
-		return false, fmt.Errorf("failed to unmarshal data: %w", err)
+	if err != nil {
+		return false, fmt.Errorf("failed to pop from queue: %w", err)
+	}
+	if len(result) < 2 {
+		return false, fmt.Errorf("unexpected BLPop result format")
 	}
 
+	if err := json.Unmarshal([]byte(result[1]), dest); err != nil {
+		return false, fmt.Errorf("failed to unmarshal data: %w", err)
+	}
 	return true, nil
-}
-
-// QueueLength returns the number of items in a queue
-func (c *Client) QueueLength(queueName string) (int64, error) {
-	return c.redis.LLen(c.ctx, queueName).Result()
 }
 
 // AddToSet adds an item to a set (for deduplication)
@@ -147,11 +118,6 @@ func (c *Client) AddToSet(setName, value string) (bool, error) {
 // IsInSet checks if an item exists in a set
 func (c *Client) IsInSet(setName, value string) (bool, error) {
 	return c.redis.SIsMember(c.ctx, setName, value).Result()
-}
-
-// RemoveFromSet removes an item from a set
-func (c *Client) RemoveFromSet(setName, value string) error {
-	return c.redis.SRem(c.ctx, setName, value).Err()
 }
 
 // SetSize returns the number of items in a set
@@ -269,15 +235,11 @@ func (c *Client) GetStats() (map[string]int64, error) {
 
 	queues := []string{
 		QueueURLsToCrawl,
-		QueueURLsToScrape,
-		QueueFilesToParse,
-		QueueFilesToTranslate,
 		QueueFilesToExtract,
-		QueueFilesToAnalyze,
 	}
 
 	for _, q := range queues {
-		length, err := c.QueueLength(q)
+		length, err := c.redis.LLen(c.ctx, q).Result()
 		if err != nil {
 			return nil, err
 		}
@@ -293,9 +255,7 @@ func (c *Client) GetStats() (map[string]int64, error) {
 
 	// Add set sizes
 	sets := []string{
-		SetProcessedURLs,
 		SetCrawledURLs,
-		SetProcessedFiles,
 	}
 
 	for _, s := range sets {
@@ -462,7 +422,58 @@ func (c *Client) PopRetryReady(retryQueueName, mainQueueName string) (int, error
 	return count, nil
 }
 
-// GetRetryQueueSize returns the number of items in a retry queue
-func (c *Client) GetRetryQueueSize(retryQueueName string) (int64, error) {
-	return c.redis.ZCard(c.ctx, retryQueueName).Result()
+// PopRetryReadyToPriorityQueue checks retry queue and moves ready items back to priority queue (sorted set)
+// Returns the number of items moved
+// This is specifically for priority queues that use ZAdd/ZPopMax instead of RPush/BLPop
+func (c *Client) PopRetryReadyToPriorityQueue(retryQueueName, mainQueueName string) (int, error) {
+	now := float64(time.Now().Unix())
+
+	// Get items ready for retry (score <= current time)
+	result, err := c.redis.ZRangeByScoreWithScores(c.ctx, retryQueueName, &redis.ZRangeBy{
+		Min:   "-inf",
+		Max:   fmt.Sprintf("%f", now),
+		Count: 100, // Process up to 100 items at a time
+	}).Result()
+
+	if err != nil {
+		return 0, fmt.Errorf("failed to get retry items: %w", err)
+	}
+
+	if len(result) == 0 {
+		return 0, nil
+	}
+
+	count := 0
+	for _, z := range result {
+		var retryJob RetryJob
+		if err := json.Unmarshal([]byte(z.Member.(string)), &retryJob); err != nil {
+			log.Printf("Failed to unmarshal retry job: %v", err)
+			continue
+		}
+
+		// Push back to priority queue (sorted set) with score based on retry attempts
+		// Higher attempts = lower priority (higher score value in ZPopMax means higher priority)
+		// We use negative attempts so items with fewer retries get processed first
+		score := float64(-retryJob.Attempts)
+
+		if err := c.redis.ZAdd(c.ctx, mainQueueName, redis.Z{
+			Score:  score,
+			Member: string(retryJob.Data),
+		}).Err(); err != nil {
+			log.Printf("Failed to push retry item to priority queue: %v", err)
+			continue
+		}
+
+		// Remove from retry queue
+		if err := c.redis.ZRem(c.ctx, retryQueueName, z.Member).Err(); err != nil {
+			log.Printf("Failed to remove from retry queue: %v", err)
+			// Item was pushed to main queue, so continue anyway
+		}
+
+		count++
+		log.Printf("Moved retry item (attempt #%d, last error: %s) from %s to priority queue %s",
+			retryJob.Attempts, retryJob.LastError, retryQueueName, mainQueueName)
+	}
+
+	return count, nil
 }

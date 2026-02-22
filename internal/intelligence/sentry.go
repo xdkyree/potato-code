@@ -1,6 +1,7 @@
 package intelligence
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
@@ -65,8 +66,6 @@ type AnalysisDecision struct {
 	// Keyword matching details for analytics
 	MatchedKeywords    []string
 	KeywordOccurrences map[string]uint32
-
-	CategoryScores map[string]int // Breakdown by category
 }
 
 // ShouldAnalyze determines if content should be sent to LLM based on density-weighted scoring
@@ -170,7 +169,6 @@ func ShouldAnalyze(text string, hardIOCs extractor.HardIOCs) AnalysisDecision {
 		CommerceScore:       commerceScore,
 		MatchedKeywords:     matchedKeywords,
 		KeywordOccurrences:  keywordOccurrences,
-		CategoryScores:      categoryScores,
 	}
 }
 
@@ -206,7 +204,7 @@ func buildScoringReason(categories []string, iocs []string, scores map[string]in
 	// Add keyword categories
 	for _, cat := range categories {
 		if score, exists := scores[cat]; exists && score > 0 {
-			parts = append(parts, cat+"("+itoa(score)+")")
+			parts = append(parts, cat+"("+strconv.Itoa(score)+")")
 		}
 	}
 
@@ -220,37 +218,13 @@ func buildScoringReason(categories []string, iocs []string, scores map[string]in
 		}
 
 		if score, exists := scores[scoreName]; exists && score > 0 {
-			parts = append(parts, ioc+"("+itoa(score)+")")
+			parts = append(parts, ioc+"("+strconv.Itoa(score)+")")
 		}
 	}
 
 	if len(parts) == 0 {
-		return "Score: " + itoa(total)
+		return "Score: " + strconv.Itoa(total)
 	}
 
-	return strings.Join(parts, " + ") + " = " + itoa(total)
-}
-
-// itoa is a simple integer to string conversion
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-
-	negative := n < 0
-	if negative {
-		n = -n
-	}
-
-	var result []byte
-	for n > 0 {
-		result = append([]byte{byte('0' + n%10)}, result...)
-		n /= 10
-	}
-
-	if negative {
-		result = append([]byte{'-'}, result...)
-	}
-
-	return string(result)
+	return strings.Join(parts, " + ") + " = " + strconv.Itoa(total)
 }

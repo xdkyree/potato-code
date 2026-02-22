@@ -8,7 +8,7 @@ services:
     networks:
       - queue-network
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT}:6379"
     volumes:
       - redis-data:/data
     command: redis-server --appendonly yes
@@ -18,34 +18,34 @@ services:
       timeout: 5s
       retries: 5
 
-  clickhouse:
-    image: clickhouse/clickhouse-server:latest
-    container_name: clickhouse
-    restart: unless-stopped
-    networks:
-      - data-network
-    ports:
-      - "8123:8123"  # HTTP interface
-      - "9000:9000"  # Native interface
-    volumes:
-      - clickhouse-data:/var/lib/clickhouse
-      - ./clickhouse-config:/etc/clickhouse-server/config.d
-      - ./clickhouse-config/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
-    environment:
-      - CLICKHOUSE_DB=darkweb
-      - CLICKHOUSE_USER=darkweb
-      - CLICKHOUSE_PASSWORD=darkweb_secure_pass
-      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
-    ulimits:
-      nofile:
-        soft: 262144
-        hard: 262144
-    healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+  # clickhouse:
+  #   image: clickhouse/clickhouse-server:latest
+  #   container_name: clickhouse
+  #   restart: unless-stopped
+  #   networks:
+  #     - data-network
+  #   ports:
+  #     - "${CLICKHOUSE_HTTP_PORT}:8123"  # HTTP interface
+  #     - "${CLICKHOUSE_NATIVE_PORT}:9000"  # Native interface
+  #   volumes:
+  #     - clickhouse-data:/var/lib/clickhouse
+  #     - ./clickhouse-config:/etc/clickhouse-server/config.d
+  #     - ./clickhouse-config/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+  #   environment:
+  #     - CLICKHOUSE_DB=${CLICKHOUSE_DB}
+  #     - CLICKHOUSE_USER=${CLICKHOUSE_USER}
+  #     - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
+  #     - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+  #   ulimits:
+  #     nofile:
+  #       soft: 262144
+  #       hard: 262144
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' || exit 1"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #     start_period: 30s
 
   # redis-insight:
   #   image: redis/redisinsight:latest
@@ -54,13 +54,13 @@ services:
   #   networks:
   #     - queue-network
   #   ports:
-  #     - "5540:5540"
+  #     - "${REDIS_INSIGHT_PORT}:5540"
   #   volumes:
   #     - redis-insight-data:/data
   #   depends_on:
   #     - redis
   #   environment:
-  #     - REDIS_HOSTS=local:redis:6379
+  #     - REDIS_HOSTS=local:redis:${REDIS_PORT}
 
   tor:
     image: dperson/torproxy:latest
@@ -69,9 +69,9 @@ services:
     networks:
       - tor-network
     ports:
-      - "9050:9050"
+      - "${TOR_SOCKS_PORT_EXTERNAL}:9050"
     environment:
-      - TOR_NewCircuitPeriod=30
+      - TOR_NewCircuitPeriod=${TOR_NEW_CIRCUIT_PERIOD}
     healthcheck:
       test: ["CMD-SHELL", "curl --socks5 localhost:9050 --silent --fail http://check.torproject.org > /dev/null || exit 1"]
       interval: 30s
@@ -89,8 +89,8 @@ services:
       redis:
         condition: service_healthy
         restart: true
-      clickhouse:
-        condition: service_healthy
+      # clickhouse:
+      #   condition: service_healthy
     networks:
       - tor-network
       - queue-network
@@ -103,10 +103,10 @@ services:
       - no-new-privileges:true
     read_only: true
     tmpfs:
-      - /tmp:noexec,nosuid,size=100m
+      - /tmp:noexec,nosuid,size=${TMPFS_SIZE}
     restart: unless-stopped
     deploy:
-      replicas: 1
+      replicas: ${CRAWLER_REPLICAS}
 
   extractor:
     build:
@@ -116,8 +116,8 @@ services:
       redis:
         condition: service_healthy
         restart: true
-      clickhouse:
-        condition: service_healthy
+      # clickhouse:
+      #   condition: service_healthy
     networks:
       - queue-network
       - data-network
@@ -127,10 +127,10 @@ services:
       - no-new-privileges:true
     read_only: true
     tmpfs:
-      - /tmp:noexec,nosuid,size=100m
+      - /tmp:noexec,nosuid,size=${TMPFS_SIZE}
     restart: unless-stopped
     deploy:
-      replicas: 1
+      replicas: ${EXTRACTOR_REPLICAS}
 
   # ollama:
   #   image: ollama/ollama:latest
@@ -139,13 +139,13 @@ services:
   #   networks:
   #     - llm-network
   #   ports:
-  #     - "11434:11434"
+  #     - "${OLLAMA_PORT}:11434"
   #   volumes:
   #     - ollama-data:/root/.ollama
   #   deploy:
   #     resources:
   #       limits:
-  #         memory: 6G
+  #         memory: ${OLLAMA_MEMORY_LIMIT}
   #   healthcheck:
   #     test: ["CMD", "ollama", "list"]
   #     interval: 30s
@@ -160,23 +160,24 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      clickhouse:
-        condition: service_healthy
-    network_mode: host
+      # clickhouse:
+      #   condition: service_healthy
+    networks:
+      - queue-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./hazmat_terms.txt:/app/hazmat_terms.txt:ro
     env_file:
       - .env
-    environment:
-      - REDIS_URL=redis://localhost:6379
-      - CLICKHOUSE_DSN=http://darkweb:darkweb_secure_pass@localhost:8123?database=darkweb
-      - OLLAMA_URL=http://localhost:11434
     security_opt:
       - no-new-privileges:true
     read_only: true
     tmpfs:
-      - /tmp:noexec,nosuid,size=100m
+      - /tmp:noexec,nosuid,size=${TMPFS_SIZE}
     restart: unless-stopped
     deploy:
-      replicas: 1
+      replicas: ${LLMPARSER_REPLICAS}
 
   seeder:
     build:
@@ -195,7 +196,7 @@ services:
       - .env
     restart: unless-stopped
     deploy:
-      replicas: 1
+      replicas: ${SEEDER_REPLICAS}
 
 networks:
   queue-network:
@@ -210,5 +211,5 @@ networks:
 volumes:
   redis-data:
   # redis-insight-data:
-  clickhouse-data:
+  # clickhouse-data:
   # ollama-data:

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
+	"github.com/kyree/darkweb-intel-pipeline/internal/contenthash"
 	"github.com/kyree/darkweb-intel-pipeline/internal/crawler"
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
@@ -209,7 +210,7 @@ func main() {
 			continue
 		}
 
-		log.Printf("Crawling [depth=%d]: %s", urlData.URL, urlData.URL)
+		log.Printf("Crawling [depth=%d]: %s", urlData.Depth, urlData.URL)
 
 		// Crawl the URL
 		result, err := service.CrawlSingleURL(urlData.URL, urlData.Depth)
@@ -228,7 +229,7 @@ func main() {
 			continue
 		}
 
-		// 5. Convert HTML to Markdown for downstream processing
+		// Convert HTML to Markdown for downstream processing
 		markdown := ""
 		if len(result.HTMLContent) > 0 {
 			md, err := extractor.HTMLToMarkdown(string(result.HTMLContent))
@@ -240,13 +241,39 @@ func main() {
 			}
 		}
 
-		// 6. Prepare Data for ClickHouse (Markdown only, no HTML storage)
+		// Compute content hash for deduplication (markdown preferred, fallback to raw HTML)
+		contentHash := contenthash.GenerateContentHash(markdown)
+		if markdown == "" {
+			contentHash = contenthash.GenerateContentHash(string(result.HTMLContent))
+		}
+
+		// Check if content hash already exists (detect mirrors/duplicates)
+		alreadyProcessedContent, err := queueClient.IsInSet(queue.SetCrawledContentHash, contentHash)
+		if err != nil {
+			log.Printf("  Warning: Failed to check content hash: %v", err)
+		}
+
+		if alreadyProcessedContent {
+			log.Printf("  ⚠ Duplicate content detected (hash: %s), skipping storage and processing", contentHash[:16])
+			// Still count as processed but don't store or queue
+			processedCount++
+			continue
+		}
+
+		// Mark content hash as seen
+		_, err = queueClient.AddToSet(queue.SetCrawledContentHash, contentHash)
+		if err != nil {
+			log.Printf("  Warning: Failed to mark content hash as seen: %v", err)
+		}
+
+		// Prepare row for ClickHouse (Markdown only, no HTML storage)
 		row := rawstore.RawWebPage{
-			URL:        urlData.URL,
-			Body:       "",       // No longer storing HTML
-			Markdown:   markdown, // Store converted Markdown only
-			StatusCode: uint16(result.StatusCode),
-			ScrapedAt:  time.Now(),
+			URL:         urlData.URL,
+			Body:        "",       // No longer storing HTML
+			Markdown:    markdown, // Store converted Markdown only
+			StatusCode:  uint16(result.StatusCode),
+			ScrapedAt:   time.Now(),
+			ContentHash: contentHash, // Store content hash for deduplication
 		}
 
 		// Add to batch
@@ -257,7 +284,7 @@ func main() {
 		// Clear retry attempts on success
 		queueClient.ClearRetryAttempts(queue.RetryURLsToCrawl, urlData.URL)
 
-		// 7. Track URL for queuing AFTER batch is flushed (only if markdown is non-empty)
+		// Track URL for queuing after batch is flushed (only if markdown is non-empty)
 		if strings.TrimSpace(markdown) != "" {
 			batchURLsToQueue = append(batchURLsToQueue, urlData.URL)
 		} else {
@@ -266,7 +293,7 @@ func main() {
 
 		log.Printf("  ✓ Discovered %d links", len(result.DiscoveredTargets))
 
-		// 8. Queue discovered URLs
+		// Queue discovered URLs
 		newCrawlURLs := 0
 		skippedDepth := 0
 		skippedSeen := 0

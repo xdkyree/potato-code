@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
+	"github.com/kyree/darkweb-intel-pipeline/internal/filter"
 	"github.com/kyree/darkweb-intel-pipeline/internal/llmparser"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
@@ -92,6 +93,26 @@ func main() {
 		log.Printf("Loaded %d seeder keywords for LLM context", len(seederKeywords))
 	}
 
+	// Initialize filter service
+	cfg := config.Load()
+	redisAdapter := filter.NewRedisAdapter(queueClient.GetRedisClient())
+	fileLoader := filter.NewOSFileLoader()
+	
+	filterService, err := filter.NewFilterService(redisAdapter, filter.Config{
+		HazmatFilePath:     cfg.Filter.HazmatFilePath,
+		DynamicKeywordsKey: cfg.Filter.DynamicKeywordsKey,
+		CriticalKeywords:   config.CriticalThreatKeywords,
+		SimhashTTL:         cfg.Filter.SimhashTTL,
+	}, fileLoader)
+	if err != nil {
+		log.Fatalf("Failed to initialize filter service: %v", err)
+	}
+	log.Println("✓ Filter service initialized successfully")
+	
+	// Display filter stats
+	stats := filterService.Stats()
+	log.Printf("  Filter stats: %+v", stats)
+
 	log.Println("Worker ready. Waiting for URLs to process...")
 
 	processedCount := 0
@@ -123,13 +144,13 @@ func main() {
 
 	// Main worker loop
 	for {
-		// Check and move items ready for retry back to main queue
-		movedCount, err := queueClient.PopRetryReady(queue.RetryRawToLLM, queue.QueueRawToLLM)
+		// Check and move items ready for retry back to priority queue
+		movedCount, err := queueClient.PopRetryReadyToPriorityQueue(queue.RetryRawToLLM, queue.QueueRawToLLM)
 		if err != nil {
 			log.Printf("Error checking retry queue: %v", err)
 		}
 		if movedCount > 0 {
-			log.Printf("Moved %d items from retry queue to main queue", movedCount)
+			log.Printf("Moved %d items from retry queue to priority queue", movedCount)
 		}
 
 		// Check if batch timeout exceeded
@@ -206,6 +227,18 @@ func main() {
 			}
 			continue
 		}
+
+		// Apply filtering pipeline before expensive LLM processing
+		log.Printf("  → Running filter pipeline...")
+		filterResult := filterService.Evaluate(ctx, content)
+		if !filterResult.ShouldProcess {
+			log.Printf("  ✗ Content filtered: %s", filterResult.DropReason)
+			// Mark as processed to avoid reprocessing
+			queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
+			queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
+			continue
+		}
+		log.Printf("  ✓ Filter passed - proceeding to LLM analysis")
 
 		// Parse with LLM (no timeout here - individual chunks have their own timeouts)
 		results, err := llmService.Analyze(ctx, job.URL, content, seederKeywords)

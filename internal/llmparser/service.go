@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/textutil"
 )
 
@@ -78,7 +79,7 @@ func (s *OllamaService) WaitForOllama(ctx context.Context) {
 			continue
 		}
 
-		defer resp.Body.Close()
+		resp.Body.Close()
 
 		if resp.StatusCode >= 500 {
 			// Server error (502 Bad Gateway, 503 Service Unavailable, etc.)
@@ -89,6 +90,7 @@ func (s *OllamaService) WaitForOllama(ctx context.Context) {
 		}
 
 		// Success - Ollama is reachable
+		resp.Body.Close()
 		log.Printf("✓ Ollama is ready")
 		return
 	}
@@ -180,9 +182,133 @@ type ThreatIntel struct {
 	Summary    string `json:"summary"`     // One sentence summary
 }
 
+// hasKeywordsInContent performs a fast keyword check on content
+// Returns true if any of the keywords appear in the content (case-insensitive)
+// This is a 0-token pre-filter that can reject obvious non-threat pages instantly
+func hasKeywordsInContent(content string, keywords []string) bool {
+	contentLower := strings.ToLower(content)
+
+	// Check for provided keywords
+	for _, keyword := range keywords {
+		if strings.Contains(contentLower, strings.ToLower(keyword)) {
+			return true
+		}
+	}
+
+	// Also check for critical threat keywords
+	for _, keyword := range config.CriticalThreatKeywords {
+		if strings.Contains(contentLower, keyword) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// quickClassifyContent performs a fast classification using first portion of content
+// Returns true if content appears to be threat-related, false otherwise
+// Uses a smaller prompt to save tokens on obvious non-threats
+func (s *OllamaService) quickClassifyContent(ctx context.Context, content string) (bool, error) {
+	// Use first 3000 chars for quick classification
+	sample := content
+	if len(sample) > 3000 {
+		sample = content[:3000]
+	}
+
+	prompt := fmt.Sprintf(`Classify this dark web page in ONE WORD ONLY:
+- "DIRECTORY" if it's a link directory/wiki/index
+- "LOGIN" if it's a login page or placeholder
+- "THREAT" if it contains cybersecurity threats (malware, ransomware, exploits, hacking services, stolen data, etc.)
+- "OTHER" if unrelated content
+
+Content:
+%s
+
+Answer (one word only):`, sample)
+
+	// Create a short timeout for classification
+	classifyCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+
+	reqBody := OllamaRequest{
+		Model:  s.model,
+		Prompt: prompt,
+		Stream: false,
+		Options: map[string]interface{}{
+			"temperature": 0.1, // Low temperature for consistent classification
+			"num_predict": 20,  // Only need one word
+		},
+	}
+
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return true, fmt.Errorf("failed to marshal request: %w", err) // Fail open
+	}
+
+	req, err := http.NewRequestWithContext(classifyCtx, "POST", s.url+"/api/generate", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return true, fmt.Errorf("failed to create request: %w", err) // Fail open
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return true, fmt.Errorf("failed to send request: %w", err) // Fail open
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return true, fmt.Errorf("API returned status %d", resp.StatusCode) // Fail open
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return true, fmt.Errorf("failed to read response: %w", err) // Fail open
+	}
+
+	var ollamaResp OllamaResponse
+	if err := json.Unmarshal(body, &ollamaResp); err != nil {
+		return true, fmt.Errorf("failed to unmarshal response: %w", err) // Fail open
+	}
+
+	// Check if response contains "THREAT"
+	classification := strings.ToUpper(strings.TrimSpace(ollamaResp.Response))
+	isThreat := strings.Contains(classification, "THREAT")
+
+	log.Printf("Quick classification: %s (is_threat: %v)", classification, isThreat)
+
+	return isThreat, nil
+}
+
 // Analyze extracts threat intelligence from content using Ollama with Smart Context chunking
+// Now includes optimized pre-filtering:
+// 1. Fast keyword check (0 tokens) - rejects pages without threat keywords
+// 2. Quick classification check - rejects obvious non-threats (login pages, directories)
+// 3. Full extraction - only for likely threat content
 // Returns a separate LLMExtracted record for each chunk that contains relevant intelligence
 func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywords []string) ([]LLMExtracted, error) {
+	// OPTIMIZATION GATE 1: Fast keyword pre-filter (0 tokens, instant)
+	log.Printf("Gate 1: Checking for threat keywords...")
+	if !hasKeywordsInContent(content, keywords) {
+		log.Printf("✗ No threat keywords found - rejecting without LLM call (0 tokens)")
+		return nil, ErrIrrelevantContent
+	}
+	log.Printf("✓ Keywords found, proceeding to classification...")
+
+	// OPTIMIZATION GATE 2: Quick classification (low tokens, ~10-30s)
+	log.Printf("Gate 2: Quick classification check...")
+	isThreat, err := s.quickClassifyContent(ctx, content)
+	if err != nil {
+		log.Printf("⚠ Classification failed: %v, proceeding with full analysis (fail-open)", err)
+		// Continue with full analysis if classification fails
+	} else if !isThreat {
+		log.Printf("✗ Classified as non-threat (directory/login/other) - rejecting (~1500 tokens saved)")
+		return nil, ErrIrrelevantContent
+	} else {
+		log.Printf("✓ Classified as potential threat, proceeding to full extraction...")
+	}
+
+	// FULL EXTRACTION: Content passed all gates, do complete analysis
 	// Step 0: Extract page metadata for context
 	pageTitle := extractPageTitle(content)
 	pageIntro := extractPageIntro(content, 300)
@@ -280,10 +406,6 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 	for i, intel := range allResults {
 		// Find which chunk this intelligence came from
 		chunkIndex := i
-		if i < len(chunks) {
-			// Use the actual chunk text as source
-			// (Note: allResults may be shorter than chunks if some failed/irrelevant)
-		}
 
 		result := LLMExtracted{
 			URL:         url,
@@ -434,99 +556,6 @@ func (s *OllamaService) analyzeChunk(ctx context.Context, url, pageTitle, pageIn
 	return intels, nil
 }
 
-// splitIntoChunks divides content into overlapping chunks
-func splitIntoChunks(content string, chunkSize, overlap int) []string {
-	if len(content) <= chunkSize {
-		return []string{content}
-	}
-
-	var chunks []string
-	start := 0
-
-	for start < len(content) {
-		end := start + chunkSize
-		if end > len(content) {
-			end = len(content)
-		}
-
-		chunks = append(chunks, content[start:end])
-
-		// Move start forward, accounting for overlap
-		start += chunkSize - overlap
-
-		// If we're near the end, just take the rest
-		if start+overlap >= len(content) && end < len(content) {
-			chunks = append(chunks, content[end:])
-			break
-		}
-	}
-
-	return chunks
-}
-
-// mergeIntelligence combines results from multiple chunks
-func mergeIntelligence(results []*ThreatIntel) *ThreatIntel {
-	if len(results) == 0 {
-		return &ThreatIntel{Relevant: false}
-	}
-
-	if len(results) == 1 {
-		return results[0]
-	}
-
-	// Find the result with highest confidence
-	best := results[0]
-	for _, r := range results[1:] {
-		if r.Confidence > best.Confidence {
-			best = r
-		}
-	}
-
-	// Merge information from other chunks
-	merged := *best // Copy best result
-
-	for _, r := range results {
-		if r == best {
-			continue
-		}
-
-		// Collect additional actors
-		if r.Actor != "" && r.Actor != merged.Actor {
-			if merged.Actor == "" {
-				merged.Actor = r.Actor
-			} else if !strings.Contains(merged.Actor, r.Actor) {
-				merged.Actor += ", " + r.Actor
-			}
-		}
-
-		// Collect additional targets
-		if r.Target != "" && r.Target != merged.Target {
-			if merged.Target == "" {
-				merged.Target = r.Target
-			} else if !strings.Contains(merged.Target, r.Target) {
-				merged.Target += ", " + r.Target
-			}
-		}
-
-		// Prefer non-empty botnet names
-		if merged.BotnetName == "" && r.BotnetName != "" {
-			merged.BotnetName = r.BotnetName
-		}
-
-		// Prefer non-empty methods
-		if merged.Method == "" && r.Method != "" {
-			merged.Method = r.Method
-		}
-
-		// Prefer specific prices over empty
-		if merged.Price == "" && r.Price != "" {
-			merged.Price = r.Price
-		}
-	}
-
-	return &merged
-}
-
 // buildChunkPrompt creates a prompt for analyzing a chunk with page context
 func buildChunkPrompt(url, pageTitle, pageIntro, content string, keywords []string, chunkNum, totalChunks int) string {
 	keywordList := "None"
@@ -655,14 +684,6 @@ func assessThreatLevel(category string) string {
 	}
 
 	return "low"
-}
-
-// min returns the minimum of two integers
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // extractPageTitle extracts the page title from markdown content

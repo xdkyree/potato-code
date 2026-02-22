@@ -69,34 +69,6 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 	return nil
 }
 
-// Insert inserts a single extracted record
-func (s *Store) Insert(ctx context.Context, tableName string, data *LLMExtracted) error {
-	query := fmt.Sprintf(`
-		INSERT INTO %s (url, extracted_at, item_type, title, vendor, contacts, price, currency, description, threat_level, service_type, source_chunk, confidence, chunk_index, total_chunks, chunk_method, ioc_locations_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, tableName)
-
-	return s.conn.Exec(ctx, query,
-		data.URL,
-		data.ExtractedAt,
-		data.ItemType,
-		data.Title,
-		data.Vendor,
-		data.Contacts,
-		data.Price,
-		data.Currency,
-		data.Description,
-		data.ThreatLevel,
-		data.ServiceType,
-		data.SourceChunk,
-		data.Confidence,
-		data.ChunkIndex,
-		data.TotalChunks,
-		data.ChunkMethod,
-		data.IOCLocationsCount,
-	)
-}
-
 // InsertBatch inserts multiple extracted records in a single batch
 func (s *Store) InsertBatch(ctx context.Context, tableName string, data []LLMExtracted) error {
 	if len(data) == 0 {

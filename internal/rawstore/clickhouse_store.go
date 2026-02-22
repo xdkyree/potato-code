@@ -121,13 +121,9 @@ func (s *ClickHouseStore) Select(ctx context.Context, dest interface{}, query st
 	return nil
 }
 
-// Query returns rows for manual iteration.
-func (s *ClickHouseStore) Query(ctx context.Context, query string, args ...interface{}) (interface{}, error) {
-	rows, err := s.conn.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query: %w", err)
-	}
-	return rows, nil
+// QueryRow returns a single row for scanning.
+func (s *ClickHouseStore) QueryRow(ctx context.Context, query string, args ...interface{}) driver.Row {
+	return s.conn.QueryRow(ctx, query, args...)
 }
 
 // GetByURL fetches the markdown body (with HTML fallback) for a specific URL from the raw table
@@ -147,15 +143,30 @@ func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (
 	return htmlBody, nil
 }
 
-// EnsureDatabase creates the database if it doesn't exist
-func (s *ClickHouseStore) EnsureDatabase(ctx context.Context, dbName string) error {
-	query := fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", dbName)
+// GetAllURLs fetches all unique URLs from the specified table
+func (s *ClickHouseStore) GetAllURLs(ctx context.Context, tableName string) ([]string, error) {
+	query := fmt.Sprintf("SELECT DISTINCT url FROM %s ORDER BY url", tableName)
 
-	if err := s.conn.Exec(ctx, query); err != nil {
-		return fmt.Errorf("failed to create database %s: %w", dbName, err)
+	var urls []string
+	rows, err := s.conn.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query URLs from %s: %w", tableName, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var url string
+		if err := rows.Scan(&url); err != nil {
+			return nil, fmt.Errorf("failed to scan URL: %w", err)
+		}
+		urls = append(urls, url)
 	}
 
-	return nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating URLs: %w", err)
+	}
+
+	return urls, nil
 }
 
 // EnsureTable creates the raw table if it doesn't exist
@@ -166,7 +177,8 @@ func (s *ClickHouseStore) EnsureTable(ctx context.Context, tableName string) err
 			scraped_at DateTime,
 			http_status UInt16,
 			html_body String CODEC(ZSTD(1)),
-			markdown_body String CODEC(ZSTD(1))
+			markdown_body String CODEC(ZSTD(1)),
+			content_hash String DEFAULT ''
 		) ENGINE = MergeTree
 		ORDER BY (scraped_at, url)
 		SETTINGS index_granularity = 8192
@@ -179,6 +191,10 @@ func (s *ClickHouseStore) EnsureTable(ctx context.Context, tableName string) err
 	// Attempt to add markdown_body column if it doesn't exist (for existing tables)
 	alterQuery := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS markdown_body String CODEC(ZSTD(1))`, tableName)
 	_ = s.conn.Exec(ctx, alterQuery) // Ignore error if column already exists
+
+	// Attempt to add content_hash column if it doesn't exist (for existing tables)
+	alterHashQuery := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS content_hash String DEFAULT ''`, tableName)
+	_ = s.conn.Exec(ctx, alterHashQuery) // Ignore error if column already exists
 
 	return nil
 }

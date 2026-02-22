@@ -13,11 +13,12 @@ CREATE TABLE IF NOT EXISTS raw (
     scraped_at DateTime DEFAULT now(),
     http_status UInt16,
     html_body String CODEC(ZSTD(1)),
-    markdown_body String CODEC(ZSTD(1))
+    markdown_body String CODEC(ZSTD(1)),
+    content_hash String DEFAULT ''
 ) ENGINE = MergeTree
 ORDER BY (scraped_at, url)
 SETTINGS index_granularity = 8192
-COMMENT 'Raw HTML pages scraped from dark web sites';
+COMMENT 'Raw HTML pages scraped from dark web sites with content similarity hash for deduplication';
 
 -- Hard IOCs table (regex-extracted indicators)
 CREATE TABLE IF NOT EXISTS hard_iocs (
@@ -129,3 +130,14 @@ AS SELECT
     sum(ioc_locations_count) AS total_ioc_locations_used
 FROM llm_extracted
 GROUP BY date, chunk_method;
+
+-- Analyst labels table for HITL review and labeling
+CREATE TABLE IF NOT EXISTS analyst_labels (
+    url String,
+    label Enum8('Verified' = 1, 'FalsePositive' = 2, 'Duplicate' = 3),
+    labeled_at DateTime DEFAULT now(),
+    analyst_id String DEFAULT ''
+) ENGINE = ReplacingMergeTree(labeled_at)
+ORDER BY url
+SETTINGS index_granularity = 8192
+COMMENT 'Human-in-the-loop labels for threat verification and false positive marking';
