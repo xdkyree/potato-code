@@ -49,20 +49,20 @@ func (k *KeywordMatcher) Initialize(criticalKeywords, dynamicKeywords []string) 
 
 	// Build Aho-Corasick machine
 	m := new(goahocorasick.Machine)
-	
+
 	// Handle empty keyword list
 	if len(allKeywords) == 0 {
 		k.machine = nil
 		k.count = 0
 		return nil
 	}
-	
+
 	// Convert strings to [][]rune as required by the library
 	var runeKeywords [][]rune
 	for _, kw := range allKeywords {
 		runeKeywords = append(runeKeywords, []rune(kw))
 	}
-	
+
 	if err := m.Build(runeKeywords); err != nil {
 		return err
 	}

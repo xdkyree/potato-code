@@ -118,7 +118,7 @@ func waitForQueueBypass(ctx context.Context, pageTitle *string) error {
 // extractCookies retrieves all cookies from the current browser session
 func extractCookies(ctx context.Context, targetURL string) ([]*http.Cookie, error) {
 	var chromeCookies []*network.Cookie
-	
+
 	err := chromedp.Run(ctx,
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			var err error
@@ -156,7 +156,7 @@ func extractCookies(ctx context.Context, targetURL string) ([]*http.Cookie, erro
 // IsAccessQueue checks if the page body contains queue-related content
 func IsAccessQueue(body string) bool {
 	bodyLower := strings.ToLower(body)
-	
+
 	// Check for common queue-related keywords
 	queueKeywords := []string{
 		"queue",
@@ -167,12 +167,12 @@ func IsAccessQueue(body string) bool {
 		"cloudflare",
 		"just a moment",
 	}
-	
+
 	for _, keyword := range queueKeywords {
 		if strings.Contains(bodyLower, keyword) {
 			return true
 		}
 	}
-	
+
 	return false
 }

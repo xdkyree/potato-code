@@ -105,7 +105,7 @@ func main() {
 		log.Fatalf("Failed to load critical keywords from %s: %v", cfg.Filter.CriticalKeywordsFile, err)
 	}
 	log.Printf("Loaded %d critical keywords from %s", len(criticalKeywords), cfg.Filter.CriticalKeywordsFile)
-	
+
 	filterService, err := filter.NewFilterService(redisAdapter, filter.Config{
 		HazmatFilePath:     cfg.Filter.HazmatFilePath,
 		DynamicKeywordsKey: cfg.Filter.DynamicKeywordsKey,
@@ -116,7 +116,7 @@ func main() {
 		log.Fatalf("Failed to initialize filter service: %v", err)
 	}
 	log.Println("✓ Filter service initialized successfully")
-	
+
 	// Display filter stats
 	stats := filterService.Stats()
 	log.Printf("  Filter stats: %+v", stats)

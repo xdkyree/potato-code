@@ -11,9 +11,9 @@ import (
 // real content loaded from testdata/.
 //
 // Usage:
-//   1. Paste threat content into     internal/llmparser/testdata/threat.md
-//   2. Paste non-threat content into internal/llmparser/testdata/not_threat.md
-//   3. Run:  go test ./internal/llmparser/ -run TestGate2QuickClassify -v
+//  1. Paste threat content into     internal/llmparser/testdata/threat.md
+//  2. Paste non-threat content into internal/llmparser/testdata/not_threat.md
+//  3. Run:  go test ./internal/llmparser/ -run TestGate2QuickClassify -v
 //
 // Requires Ollama to be reachable. Set OLLAMA_URL to override (default: http://localhost:11434).
 // Set OLLAMA_MODEL to override the model (default: llama3.2:3b).
@@ -40,9 +40,9 @@ func TestGate2QuickClassify(t *testing.T) {
 	t.Logf("Ollama model: %s", model)
 
 	cases := []struct {
-		name        string
-		file        string
-		wantThreat  bool
+		name       string
+		file       string
+		wantThreat bool
 	}{
 		{
 			name:       "threat content should be classified as THREAT",
