@@ -63,15 +63,17 @@ services:
   #     - REDIS_HOSTS=local:redis:${REDIS_PORT}
 
   tor:
-    image: dperson/torproxy:latest
+    image: osminogin/tor-simple:latest
     container_name: tor
     restart: unless-stopped
     networks:
       - tor-network
     ports:
       - "${TOR_SOCKS_PORT_EXTERNAL}:9050"
-    environment:
-      - TOR_NewCircuitPeriod=${TOR_NEW_CIRCUIT_PERIOD}
+    volumes:
+      - ./tor-config/torrc:/etc/tor/torrc:ro
+      - tor-data:/var/lib/tor
+    command: tor --NewCircuitPeriod ${TOR_NEW_CIRCUIT_PERIOD}
     healthcheck:
       test: ["CMD-SHELL", "curl --socks5 localhost:9050 --silent --fail http://check.torproject.org > /dev/null || exit 1"]
       interval: 30s
@@ -167,7 +169,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./hazmat_terms.txt:/app/hazmat_terms.txt:ro
+      - ./data:/app/data:ro
     env_file:
       - .env
     security_opt:
@@ -192,6 +194,8 @@ services:
     networks:
       - tor-network
       - queue-network
+    volumes:
+      - ./data:/app/data:ro
     env_file:
       - .env
     restart: unless-stopped
@@ -210,6 +214,7 @@ networks:
 
 volumes:
   redis-data:
+  tor-data:
   # redis-insight-data:
   # clickhouse-data:
   # ollama-data:

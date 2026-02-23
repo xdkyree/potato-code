@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -91,6 +92,7 @@ func main() {
 		MaxDepth:       999,   // Effectively unlimited - prevents depth overflow
 		MaxPages:       1000,  // Only used by Crawl() method, not CrawlSingleURL
 		SameDomainOnly: false, // Follow ALL .onion links - never-ending crawl across dark web
+		TorProxyAddr:   fmt.Sprintf("socks5://%s:%d", torHost, torPort),
 	}
 
 	service := crawler.NewService("", torClient, cfg)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,6 +15,12 @@ type FilterService struct {
 	dedupFilter    *DedupFilter
 	redisClient    RedisClient
 	skipDedup      bool // Skip deduplication stage (useful for cleanup operations)
+
+	// Atomic counters — safe to read concurrently without a mutex
+	processed      atomic.Int64
+	droppedKeyword atomic.Int64
+	droppedHazmat  atomic.Int64
+	droppedDedup   atomic.Int64
 }
 
 // Config holds configuration for the FilterService.
@@ -41,7 +48,11 @@ func NewFilterService(redisClient RedisClient, config Config, fileLoader FileLoa
 			// Continue with just critical keywords
 		} else {
 			dynamicKeywords = keywords
-			log.Printf("✓ Loaded %d dynamic keywords from Redis", len(dynamicKeywords))
+			if len(dynamicKeywords) == 0 {
+				log.Printf("⚠ Warning: Dynamic keywords key %q is empty — filter dynamic slot inactive. Set FILTER_DYNAMIC_KEYWORDS_KEY or SADD keywords to it.", config.DynamicKeywordsKey)
+			} else {
+				log.Printf("✓ Loaded %d dynamic keywords from Redis", len(dynamicKeywords))
+			}
 		}
 	}
 
@@ -93,6 +104,7 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 		elapsed := time.Since(start)
 		log.Printf("✗ Filter Stage 1: No critical keywords found (%.2fms)",
 			elapsed.Seconds()*1000)
+		f.droppedKeyword.Add(1)
 		return FilterResult{
 			ShouldProcess:   false,
 			DropReason:      "no critical keywords found",
@@ -113,6 +125,7 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 		elapsed := time.Since(start)
 		log.Printf("✗ Filter Stage 2: Contains hazmat term: '%s' (%.2fms)",
 			hazmatTerm, elapsed.Seconds()*1000)
+		f.droppedHazmat.Add(1)
 		return FilterResult{
 			ShouldProcess:   false,
 			DropReason:      fmt.Sprintf("contains hazmat term: %s", hazmatTerm),
@@ -131,6 +144,7 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 		if isDuplicate {
 			elapsed := time.Since(start)
 			log.Printf("✗ Filter Stage 3: %s (%.2fms)", reason, elapsed.Seconds()*1000)
+			f.droppedDedup.Add(1)
 			return FilterResult{
 				ShouldProcess:   false,
 				DropReason:      reason,
@@ -149,6 +163,7 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 	log.Printf("✓ All filters passed - content approved for LLM processing (total: %.2fms)",
 		elapsed.Seconds()*1000)
 
+	f.processed.Add(1)
 	return FilterResult{
 		ShouldProcess:   true,
 		DropReason:      "",
@@ -163,10 +178,28 @@ func (f *FilterService) SetSkipDedup(skip bool) {
 	f.skipDedup = skip
 }
 
-// Stats returns statistics about the filter service.
+// Stats returns runtime statistics about the filter service.
 func (f *FilterService) Stats() map[string]interface{} {
+	processed := f.processed.Load()
+	droppedKeyword := f.droppedKeyword.Load()
+	droppedHazmat := f.droppedHazmat.Load()
+	droppedDedup := f.droppedDedup.Load()
+	total := processed + droppedKeyword + droppedHazmat + droppedDedup
+
+	dedupHitRate := 0.0
+	if total > 0 {
+		dedupHitRate = float64(droppedDedup) / float64(total)
+	}
+
 	return map[string]interface{}{
 		"hazmat_terms_loaded": f.hazmatFilter.TermCount(),
+		"keyword_count":       f.keywordMatcher.KeywordCount(),
 		"skip_dedup":          f.skipDedup,
+		"processed":           processed,
+		"dropped_keyword":     droppedKeyword,
+		"dropped_hazmat":      droppedHazmat,
+		"dropped_dedup":       droppedDedup,
+		"total_evaluated":     total,
+		"dedup_hit_rate":      dedupHitRate,
 	}
 }

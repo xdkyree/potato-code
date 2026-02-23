@@ -2,6 +2,7 @@ package seeder
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strconv"
 	"time"
@@ -27,15 +28,9 @@ type Monitor struct {
 	interval time.Duration
 }
 
-func NewMonitor(redisURL string, torConfig torhttp.ClientConfig, checkInterval time.Duration) (*Monitor, error) {
-	// Redis client for seeder state
-	opts, err := redis.ParseURL(redisURL)
-	if err != nil {
-		return nil, err
-	}
-	rdb := redis.NewClient(opts)
-
-	// Queue client for pushing jobs
+func NewMonitor(redisURL string, torConfig torhttp.ClientConfig, checkInterval time.Duration, enginesFile string) (*Monitor, error) {
+	// Queue client for pushing jobs — also provides the Redis client used for
+	// seeder state operations, avoiding a second connection to the same server.
 	qClient, err := queue.NewClient(redisURL)
 	if err != nil {
 		return nil, err
@@ -47,10 +42,17 @@ func NewMonitor(redisURL string, torConfig torhttp.ClientConfig, checkInterval t
 		return nil, err
 	}
 
+	// Load search engines from file
+	engines, err := LoadEngines(enginesFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load engines from %s: %w", enginesFile, err)
+	}
+	log.Printf("Loaded %d search engines from %s", len(engines), enginesFile)
+
 	return &Monitor{
-		redis:    rdb,
+		redis:    qClient.GetRedisClient(),
 		queue:    qClient,
-		searcher: NewSearcher(torClient),
+		searcher: NewSearcher(torClient, engines),
 		ctx:      context.Background(),
 		interval: checkInterval,
 	}, nil

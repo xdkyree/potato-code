@@ -26,6 +26,7 @@ func main() {
 		log.Fatal("CLICKHOUSE_DSN environment variable is required")
 	}
 	tableName := config.GetEnv("CLICKHOUSE_LLM_TABLE", "llm_extracted")
+	rawTableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 
 	// Connect to Redis
 	queueClient, err := queue.NewClient(redisURL)
@@ -56,10 +57,10 @@ func main() {
 
 		if i < maxHealthRetries-1 {
 			log.Printf("⚠ Ollama health check failed (attempt %d/%d): %v", i+1, maxHealthRetries, healthCheckErr)
-			log.Printf("  Retrying in %v... (Check if reverse tunnel is active)", healthCheckDelay)
+			log.Printf("  Retrying in %v... (Ollama at %s — check it is running and reachable)", healthCheckDelay, ollamaURL)
 			time.Sleep(healthCheckDelay)
 		} else {
-			log.Fatalf("❌ Ollama is not accessible after %d attempts: %v\nPlease ensure:\n  1. Ollama is running on remote machine\n  2. Reverse tunnel is active: ssh -R 11434:localhost:11434 user@this-machine\n  3. Port %s is accessible", maxHealthRetries, healthCheckErr, ollamaURL)
+			log.Fatalf("❌ Ollama is not accessible after %d attempts: %v\nPlease ensure:\n  1. Ollama is running (ollama serve)\n  2. OLLAMA_URL is set correctly (currently: %s)\n  3. The host and port are reachable from this container", maxHealthRetries, healthCheckErr, ollamaURL)
 		}
 	}
 
@@ -97,11 +98,18 @@ func main() {
 	cfg := config.Load()
 	redisAdapter := filter.NewRedisAdapter(queueClient.GetRedisClient())
 	fileLoader := filter.NewOSFileLoader()
+
+	// Load critical keywords from file
+	criticalKeywords, err := config.LoadKeywordsFromFile(cfg.Filter.CriticalKeywordsFile)
+	if err != nil {
+		log.Fatalf("Failed to load critical keywords from %s: %v", cfg.Filter.CriticalKeywordsFile, err)
+	}
+	log.Printf("Loaded %d critical keywords from %s", len(criticalKeywords), cfg.Filter.CriticalKeywordsFile)
 	
 	filterService, err := filter.NewFilterService(redisAdapter, filter.Config{
 		HazmatFilePath:     cfg.Filter.HazmatFilePath,
 		DynamicKeywordsKey: cfg.Filter.DynamicKeywordsKey,
-		CriticalKeywords:   config.CriticalThreatKeywords,
+		CriticalKeywords:   criticalKeywords,
 		SimhashTTL:         cfg.Filter.SimhashTTL,
 	}, fileLoader)
 	if err != nil {
@@ -164,7 +172,7 @@ func main() {
 			URL string `json:"url"`
 		}
 
-		found, err := queueClient.PopHighestPriorityJSON(queue.QueueRawToLLM, 2*time.Second, &job)
+		found, originalScore, err := queueClient.PopHighestPriorityJSON(queue.QueueRawToLLM, 2*time.Second, &job)
 		if err != nil {
 			log.Printf("Error popping from queue: %v", err)
 			time.Sleep(2 * time.Second)
@@ -197,7 +205,7 @@ func main() {
 		}
 
 		// Fetch markdown (or HTML fallback) from ClickHouse
-		content, err := rawStore.GetByURL(ctx, "raw", job.URL)
+		content, err := rawStore.GetByURL(ctx, rawTableName, job.URL)
 		if err != nil {
 			log.Printf("  Error fetching from DB: %v", err)
 			// Push to retry queue instead of discarding
@@ -214,7 +222,15 @@ func main() {
 		}
 
 		if content == "" {
-			log.Printf("  No content found in DB (might not be crawled yet)")
+			// Check whether this URL was actively deleted by cleanup (set:filtered_out)
+			// vs simply not yet crawled. Deleted URLs should be dropped immediately.
+			filtered, _ := queueClient.IsInSet("set:filtered_out", job.URL)
+			if filtered {
+				log.Printf("  Dropping %s: deleted by cleanup (set:filtered_out)", job.URL)
+				queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
+				continue
+			}
+			log.Printf("  No content found in DB for %s (not yet crawled, scheduling retry)", job.URL)
 			// Push to retry queue - data might be available later
 			_, retryErr := queueClient.PushForRetry(
 				queue.RetryRawToLLM,
@@ -241,7 +257,8 @@ func main() {
 		log.Printf("  ✓ Filter passed - proceeding to LLM analysis")
 
 		// Parse with LLM (no timeout here - individual chunks have their own timeouts)
-		results, err := llmService.Analyze(ctx, job.URL, content, seederKeywords)
+		allKeywords := append(criticalKeywords, seederKeywords...)
+		results, err := llmService.Analyze(ctx, job.URL, content, allKeywords)
 
 		if err != nil {
 			log.Printf("  Error parsing with LLM: %v", err)
@@ -253,12 +270,13 @@ func main() {
 				queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
 				queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 			} else {
-				// Transient error (network, timeout, etc.), push to retry queue
-				_, retryErr := queueClient.PushForRetry(
+				// Transient error (network, timeout, etc.), push to retry queue preserving original score
+				_, retryErr := queueClient.PushForRetryPriority(
 					queue.RetryRawToLLM,
 					job,
-					job.URL, // Use URL as key for tracking attempts
+					job.URL,
 					err.Error(),
+					originalScore,
 				)
 				if retryErr != nil {
 					log.Printf("  Error scheduling retry: %v", retryErr)
@@ -277,7 +295,7 @@ func main() {
 
 		log.Printf("  ✓ Extracted %d records from document:", len(results))
 		for i, result := range results {
-			log.Printf("    [%d/%d] type=%s, threat=%s, confidence=%s", i+1, len(results), result.ItemType, result.ThreatLevel, result.Confidence)
+			log.Printf("    [%d/%d] type=%s, threat=%s, confidence=%d%%", i+1, len(results), result.ItemType, result.ThreatLevel, result.Confidence)
 			log.Printf("           Vendor=%s, Price=%s, Title=%s", result.Vendor, result.Price, result.Title)
 		}
 

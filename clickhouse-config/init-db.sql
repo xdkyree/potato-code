@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS llm_extracted (
     threat_level String,
     service_type Array(String),
     source_chunk String,
-    confidence String,
+    confidence UInt8 DEFAULT 0,
     
     -- Smart chunking metadata
     chunk_index UInt16 DEFAULT 0,
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS llm_extracted (
     chunk_method String DEFAULT 'unknown',
     ioc_locations_count UInt16 DEFAULT 0
 ) ENGINE = MergeTree
-ORDER BY extracted_at
+ORDER BY (extracted_at, url)
 SETTINGS index_granularity = 8192
 COMMENT 'LLM-extracted threat intelligence from crawled pages with smart chunking metadata';
 
@@ -81,7 +81,7 @@ AS SELECT
     toDate(scraped_at) AS date,
     domain(url) AS domain,
     count() AS page_count,
-    sum(length(html_body)) AS total_size
+    sum(length(markdown_body)) AS total_size
 FROM raw
 GROUP BY date, domain;
 

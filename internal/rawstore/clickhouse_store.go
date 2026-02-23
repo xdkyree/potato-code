@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -14,7 +15,11 @@ type ClickHouseStore struct {
 	conn clickhouse.Conn
 }
 
-func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
+// OpenConn opens a ClickHouse connection with production-grade settings
+// (timeouts, connection pooling, LZ4 compression) and verifies connectivity
+// via Ping. Use this wherever a ClickHouse connection is needed so that
+// all services share the same configuration.
+func OpenConn(dsn string) (clickhouse.Conn, error) {
 	opts, err := clickhouse.ParseDSN(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("invalid clickhouse dsn: %w", err)
@@ -48,6 +53,14 @@ func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
 		return nil, fmt.Errorf("failed to ping clickhouse: %w", err)
 	}
 
+	return conn, nil
+}
+
+func NewClickHouseStore(dsn string) (*ClickHouseStore, error) {
+	conn, err := OpenConn(dsn)
+	if err != nil {
+		return nil, err
+	}
 	return &ClickHouseStore{conn: conn}, nil
 }
 
@@ -128,11 +141,22 @@ func (s *ClickHouseStore) QueryRow(ctx context.Context, query string, args ...in
 
 // GetByURL fetches the markdown body (with HTML fallback) for a specific URL from the raw table
 func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (string, error) {
+	// Strip URL fragment — fragments are client-side anchors and are never stored in the DB
+	if idx := strings.IndexByte(url, '#'); idx != -1 {
+		url = url[:idx]
+	}
+
 	query := fmt.Sprintf("SELECT markdown_body, html_body FROM %s WHERE url = ? ORDER BY scraped_at DESC LIMIT 1", tableName)
 
 	var markdownBody, htmlBody string
 	row := s.conn.QueryRow(ctx, query, url)
 	if err := row.Scan(&markdownBody, &htmlBody); err != nil {
+		// "no rows in result set" means the URL was never stored (e.g. stale Redis queue
+		// entry from a previous session after DB truncation). Treat it as empty content
+		// so callers can log a clean warning rather than a misleading error.
+		if strings.Contains(err.Error(), "no rows in result set") {
+			return "", nil
+		}
 		return "", fmt.Errorf("failed to fetch URL %s: %w", url, err)
 	}
 

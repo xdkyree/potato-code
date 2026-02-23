@@ -11,6 +11,7 @@ import (
 type KeywordMatcher struct {
 	machine *goahocorasick.Machine
 	mu      sync.RWMutex
+	count   int // number of unique keywords loaded
 }
 
 // NewKeywordMatcher creates a new keyword matcher.
@@ -52,6 +53,7 @@ func (k *KeywordMatcher) Initialize(criticalKeywords, dynamicKeywords []string) 
 	// Handle empty keyword list
 	if len(allKeywords) == 0 {
 		k.machine = nil
+		k.count = 0
 		return nil
 	}
 	
@@ -66,7 +68,15 @@ func (k *KeywordMatcher) Initialize(criticalKeywords, dynamicKeywords []string) 
 	}
 
 	k.machine = m
+	k.count = len(allKeywords)
 	return nil
+}
+
+// KeywordCount returns the number of unique keywords loaded into the matcher.
+func (k *KeywordMatcher) KeywordCount() int {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.count
 }
 
 // HasMatch performs O(n) text scanning for any of the loaded keywords.

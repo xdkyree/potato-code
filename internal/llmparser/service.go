@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/textutil"
 )
 
@@ -131,7 +130,8 @@ type OllamaRequest struct {
 
 // OllamaResponse represents the response from Ollama
 type OllamaResponse struct {
-	Response string `json:"response"`
+	Response string `json:"response"` // Main text response
+	Thinking string `json:"thinking"` // Reasoning trace returned by thinking-mode models
 }
 
 // isReasoningModel checks if the model supports reasoning/thinking mode
@@ -182,22 +182,15 @@ type ThreatIntel struct {
 	Summary    string `json:"summary"`     // One sentence summary
 }
 
-// hasKeywordsInContent performs a fast keyword check on content
-// Returns true if any of the keywords appear in the content (case-insensitive)
-// This is a 0-token pre-filter that can reject obvious non-threat pages instantly
+// hasKeywordsInContent performs a fast keyword check on content.
+// Returns true if any of the keywords appear in the content (case-insensitive).
+// This is a 0-token pre-filter that can reject obvious non-threat pages instantly.
+// All keyword sets (critical + seeder) must be merged by the caller before passing in.
 func hasKeywordsInContent(content string, keywords []string) bool {
 	contentLower := strings.ToLower(content)
 
-	// Check for provided keywords
 	for _, keyword := range keywords {
 		if strings.Contains(contentLower, strings.ToLower(keyword)) {
-			return true
-		}
-	}
-
-	// Also check for critical threat keywords
-	for _, keyword := range config.CriticalThreatKeywords {
-		if strings.Contains(contentLower, keyword) {
 			return true
 		}
 	}
@@ -215,11 +208,16 @@ func (s *OllamaService) quickClassifyContent(ctx context.Context, content string
 		sample = content[:3000]
 	}
 
-	prompt := fmt.Sprintf(`Classify this dark web page in ONE WORD ONLY:
-- "DIRECTORY" if it's a link directory/wiki/index
-- "LOGIN" if it's a login page or placeholder
-- "THREAT" if it contains cybersecurity threats (malware, ransomware, exploits, hacking services, stolen data, etc.)
-- "OTHER" if unrelated content
+	prompt := fmt.Sprintf(`Classify this dark web page in ONE WORD ONLY from the list below.
+
+Categories:
+- "DIRECTORY" — a page whose primary purpose is listing/indexing links (Hidden Wiki, link lists, search indexes)
+- "LOGIN"     — a login form, registration page, 404 error, or empty placeholder
+- "THREAT"    — any page with illegal/criminal cybersecurity content: malware, ransomware, exploits, hacking-for-hire, DDoS services, botnets, stolen credentials, leaked databases, zero-days
+- "MARKET"    — a dark web marketplace or forum selling/advertising any illegal goods or services: fake documents, counterfeit money, stolen bank cards, drugs, forged IDs, SIM-swapping, money laundering, illegal software, criminal-for-hire services
+- "OTHER"     — clearly unrelated and fully legal content
+
+Important: A page that sells hacking, DDoS attacks, fake documents, bank card fraud, or any other illegal service is MARKET or THREAT — not OTHER.
 
 Content:
 %s
@@ -236,8 +234,17 @@ Answer (one word only):`, sample)
 		Stream: false,
 		Options: map[string]interface{}{
 			"temperature": 0.1, // Low temperature for consistent classification
-			"num_predict": 20,  // Only need one word
 		},
+	}
+
+	if isReasoningModel(s.model) {
+		// Reasoning models (e.g. gpt-oss, deepseek-r1, qwq) need thinking mode enabled.
+		// Do NOT set num_predict: the think block alone can be hundreds of tokens, so
+		// capping it truncates the model before it can emit the answer word.
+		reqBody.Options["thinking"] = getThinkingValue(s.model)
+	} else {
+		// Non-reasoning models only need one word, cap output tightly.
+		reqBody.Options["num_predict"] = 20
 	}
 
 	jsonData, err := json.Marshal(reqBody)
@@ -266,16 +273,40 @@ Answer (one word only):`, sample)
 		return true, fmt.Errorf("failed to read response: %w", err) // Fail open
 	}
 
+	log.Printf("[gate2] raw body: %s", string(body))
+
 	var ollamaResp OllamaResponse
 	if err := json.Unmarshal(body, &ollamaResp); err != nil {
 		return true, fmt.Errorf("failed to unmarshal response: %w", err) // Fail open
 	}
 
-	// Check if response contains "THREAT"
-	classification := strings.ToUpper(strings.TrimSpace(ollamaResp.Response))
-	isThreat := strings.Contains(classification, "THREAT")
+	// Strip <think>...</think> blocks that some reasoning models inline into the response.
+	responseText := ollamaResp.Response
+	if thinkEnd := strings.LastIndex(responseText, "</think>"); thinkEnd != -1 {
+		responseText = responseText[thinkEnd+len("</think>"):]
+	}
+	responseText = strings.TrimSpace(responseText)
 
-	log.Printf("Quick classification: %s (is_threat: %v)", classification, isThreat)
+	// Fallback: when Ollama returns thinking separately and `response` is empty,
+	// look for the classification word at the end of the thinking trace.
+	if responseText == "" && ollamaResp.Thinking != "" {
+		log.Printf("[gate2] response empty, extracting classification from thinking field")
+		// The last non-empty line of the thinking trace is usually the conclusion word.
+		lines := strings.Split(strings.TrimSpace(ollamaResp.Thinking), "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := strings.TrimSpace(lines[i])
+			if line != "" {
+				responseText = line
+				break
+			}
+		}
+	}
+
+	classification := strings.ToUpper(responseText)
+	// Both THREAT and MARKET indicate content worth full analysis
+	isThreat := strings.Contains(classification, "THREAT") || strings.Contains(classification, "MARKET")
+
+	log.Printf("Quick classification: %q (is_threat: %v)", classification, isThreat)
 
 	return isThreat, nil
 }
@@ -354,6 +385,9 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 	var lastError error
 	var successfulChunks int
 
+	// Pre-flight connectivity check once per document (not per chunk)
+	s.WaitForOllama(ctx)
+
 	// Step 3: Process each smart chunk
 	for i, chunk := range chunks {
 		chunkNum := i + 1
@@ -420,7 +454,7 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 			ThreatLevel: assessThreatLevel(intel.Category),
 			ServiceType: []string{strings.ToLower(intel.Category)},
 			SourceChunk: chunks[chunkIndex][:min(1000, len(chunks[chunkIndex]))],
-			Confidence:  fmt.Sprintf("%d%%", intel.Confidence),
+			Confidence:  uint8(intel.Confidence),
 
 			// Smart chunking metadata - each row represents one chunk's extraction
 			ChunkIndex:        uint16(chunkIndex),
@@ -450,10 +484,6 @@ func averageChunkSize(chunks []textutil.SmartChunk) int {
 
 // analyzeChunk processes a single chunk of content and returns multiple threats if found
 func (s *OllamaService) analyzeChunk(ctx context.Context, url, pageTitle, pageIntro, chunk string, keywords []string, chunkNum, totalChunks int) ([]*ThreatIntel, error) {
-	// Pre-flight check: Ensure Ollama is reachable before attempting generation
-	// This prevents processing jobs when the inference server is down
-	s.WaitForOllama(ctx)
-
 	// Create a per-chunk timeout context (5 minutes per chunk)
 	chunkCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
@@ -535,22 +565,24 @@ func (s *OllamaService) analyzeChunk(ctx context.Context, url, pageTitle, pageIn
 	// Parse threat intel - can be single object or array
 	var intels []*ThreatIntel
 
-	// Try parsing as array first
-	var intelArray []ThreatIntel
-	if err := json.Unmarshal([]byte(jsonText), &intelArray); err == nil {
-		// Successfully parsed as array
+	// Try parsing as a single object first.
+	// This must be tried before array because a single-object response may contain
+	// a '[' character (e.g. in thinking traces or text) before the opening '{',
+	// which would cause the array path to extract the wrong substring.
+	var intel ThreatIntel
+	if err := json.Unmarshal([]byte(jsonText), &intel); err == nil {
+		log.Printf("Parsed as single object")
+		intels = []*ThreatIntel{&intel}
+	} else {
+		// Try parsing as array (multiple threats in one chunk)
+		var intelArray []ThreatIntel
+		if err := json.Unmarshal([]byte(jsonText), &intelArray); err != nil {
+			return nil, fmt.Errorf("failed to parse threat intel: %w (response: %s)", err, jsonText)
+		}
 		log.Printf("Parsed as array: %d threats found", len(intelArray))
 		for i := range intelArray {
 			intels = append(intels, &intelArray[i])
 		}
-	} else {
-		// Try parsing as single object
-		var intel ThreatIntel
-		if err := json.Unmarshal([]byte(jsonText), &intel); err != nil {
-			return nil, fmt.Errorf("failed to parse threat intel: %w (response: %s)", err, jsonText)
-		}
-		log.Printf("Parsed as single object")
-		intels = []*ThreatIntel{&intel}
 	}
 
 	return intels, nil
@@ -637,10 +669,12 @@ If MULTIPLE THREATS found in same chunk, return ARRAY:
 ]`, pageContext, keywordList, chunkInfo, content)
 }
 
-// extractJSON extracts JSON from response that may contain markdown code blocks
-// Handles both single objects and arrays
+// extractJSON extracts JSON from response that may contain markdown code blocks.
+// Handles both single objects and arrays.
+// When the response contains both a '[' and '{', the one that appears first in the
+// text is preferred — this prevents thinking-trace brackets from masking a JSON object.
 func extractJSON(text string) string {
-	// Try to find JSON in markdown code blocks
+	// Try to find JSON in markdown code blocks first
 	start := strings.Index(text, "```json")
 	if start != -1 {
 		start += 7
@@ -650,18 +684,25 @@ func extractJSON(text string) string {
 		}
 	}
 
-	// Try to find JSON array first (takes priority)
 	arrayStart := strings.Index(text, "[")
-	arrayEnd := strings.LastIndex(text, "]")
-	if arrayStart != -1 && arrayEnd != -1 && arrayStart < arrayEnd {
-		return strings.TrimSpace(text[arrayStart : arrayEnd+1])
+	objStart := strings.Index(text, "{")
+
+	// Prefer whichever delimiter comes first in the raw text.
+	// If the object delimiter comes first (or there is no array delimiter),
+	// extract as a JSON object.
+	if objStart != -1 && (arrayStart == -1 || objStart <= arrayStart) {
+		objEnd := strings.LastIndex(text, "}")
+		if objEnd != -1 && objStart < objEnd {
+			return strings.TrimSpace(text[objStart : objEnd+1])
+		}
 	}
 
-	// Try to find plain JSON object
-	objStart := strings.Index(text, "{")
-	objEnd := strings.LastIndex(text, "}")
-	if objStart != -1 && objEnd != -1 && objStart < objEnd {
-		return strings.TrimSpace(text[objStart : objEnd+1])
+	// Otherwise try to extract a JSON array.
+	if arrayStart != -1 {
+		arrayEnd := strings.LastIndex(text, "]")
+		if arrayEnd != -1 && arrayStart < arrayEnd {
+			return strings.TrimSpace(text[arrayStart : arrayEnd+1])
+		}
 	}
 
 	return text

@@ -95,10 +95,16 @@ func main() {
 	redisAdapter := filter.NewRedisAdapter(queueClient.GetRedisClient())
 	fileLoader := filter.NewOSFileLoader()
 
+	criticalKeywords, err := config.LoadKeywordsFromFile(cfg.Filter.CriticalKeywordsFile)
+	if err != nil {
+		log.Fatalf("Failed to load critical keywords from %s: %v", cfg.Filter.CriticalKeywordsFile, err)
+	}
+	log.Printf("Loaded %d critical keywords from %s", len(criticalKeywords), cfg.Filter.CriticalKeywordsFile)
+
 	filterService, err := filter.NewFilterService(redisAdapter, filter.Config{
 		HazmatFilePath:     cfg.Filter.HazmatFilePath,
 		DynamicKeywordsKey: cfg.Filter.DynamicKeywordsKey,
-		CriticalKeywords:   config.CriticalThreatKeywords,
+		CriticalKeywords:   criticalKeywords,
 		SimhashTTL:         cfg.Filter.SimhashTTL,
 	}, fileLoader)
 	if err != nil {
@@ -185,6 +191,17 @@ func main() {
 						// Silently ignore errors for non-existent tables or missing URLs
 						continue
 					}
+				}
+
+				// Evict deleted URLs from Redis queue-tracking sets so the LLM parser
+				// drops them immediately instead of cycling through retries.
+				redisClient := queueClient.GetRedisClient()
+				for _, u := range batch {
+					// Remove from dedup sets so re-crawled content can be re-queued later
+					redisClient.SRem(ctx, queue.SetLLMQueued, u)
+					redisClient.SRem(ctx, queue.SetLLMProcessed, u)
+					// set:filtered_out is already set per-URL by the worker above;
+					// the LLM parser checks this set to distinguish "deleted" from "not yet crawled".
 				}
 
 				// Track deleted URLs

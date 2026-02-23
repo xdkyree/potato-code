@@ -154,10 +154,14 @@ func (s *Service) CrawlSingleURL(urlStr string, currentDepth int) (*CrawlResult,
 
 // fetchWithQueueBypass uses the headless browser solver to bypass access queues
 func (s *Service) fetchWithQueueBypass(targetURL, userAgent string) (string, error) {
+	proxyAddr := s.config.TorProxyAddr
+	if proxyAddr == "" {
+		proxyAddr = "socks5://tor:9050" // fallback to Docker service name
+	}
 	// Call solver to get valid cookies
 	cookies, err := solver.GetCookiesViaBrowser(
 		targetURL,
-		"socks5://127.0.0.1:9050", // Tor SOCKS5 proxy
+		proxyAddr,
 		userAgent,
 	)
 	if err != nil {
@@ -279,6 +283,11 @@ func (s *Service) extractLinks(html, baseURL string) []string {
 			continue
 		}
 
+		// Strip URL fragment — fragments are client-side anchors, never stored in DB
+		if idx := strings.IndexByte(absURL, '#'); idx != -1 {
+			absURL = absURL[:idx]
+		}
+
 		// Clean and validate
 		cleaned := cleanURL(absURL)
 		if cleaned != "" && !seen[cleaned] {
@@ -340,7 +349,10 @@ func guessType(url string) string {
 	return "unknown"
 }
 
-// isAssetURL returns true if the URL points to a static asset we can skip
+// isAssetURL returns true if the URL points to a static asset we can skip.
+// NOTE: Script extensions (.php, .asp, .aspx, .jsp) are intentionally NOT filtered —
+// the majority of dark web forums (e.g. Russian hacker boards) run on PHP engines
+// and serve all content via script URLs. Skipping them would blind the crawler.
 func isAssetURL(u string) bool {
 	// Common static extensions to ignore
 	assetExts := []string{
@@ -349,7 +361,6 @@ func isAssetURL(u string) bool {
 		".map", ".pdf", ".zip", ".rar", ".7z", ".tar", ".gz",
 		".mp4", ".mp3", ".avi", ".mov",
 	}
-	scriptExts := []string{".php", ".asp", ".aspx", ".jsp"}
 
 	parsed, err := url.Parse(u)
 	if err != nil {
@@ -358,11 +369,6 @@ func isAssetURL(u string) bool {
 	path := strings.ToLower(parsed.Path)
 
 	for _, ext := range assetExts {
-		if strings.HasSuffix(path, ext) {
-			return true
-		}
-	}
-	for _, ext := range scriptExts {
 		if strings.HasSuffix(path, ext) {
 			return true
 		}

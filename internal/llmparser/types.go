@@ -16,7 +16,7 @@ type LLMExtracted struct {
 	ThreatLevel string    `ch:"threat_level"` // low/medium/high
 	ServiceType []string  `ch:"service_type"` // Categories
 	SourceChunk string    `ch:"source_chunk"` // Original text for verification
-	Confidence  string    `ch:"confidence"`   // Confidence score
+	Confidence  uint8     `ch:"confidence"`   // Confidence score (1-100)
 
 	// Smart chunking metadata
 	ChunkIndex        uint16 `ch:"chunk_index"`         // Which chunk this came from (0-based)

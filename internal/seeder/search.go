@@ -1,43 +1,46 @@
 package seeder
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 )
 
-var SearchEngines = []string{
-	"http://juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion/search/?q={query}",                      // Ahmia
-	"http://3bbad7fauom4d6sgppalyqddsqbf5u5p56b5k5uk2zxsy3d6ey2jobad.onion/search?q={query}",                       // OnionLand
-	"http://iy3544gmoeclh5de6gez2256v6pjh4omhpqdh2wpeeppjtvqmjhkfwad.onion/torgle/?query={query}",                  // Torgle
-	"http://amnesia7u5odx5xbwtpnqk3edybgud5bmiagu75bnqx2crntw5kry7ad.onion/search?query={query}",                   // Amnesia
-	"http://kaizerwfvp5gxu6cppibp7jhcqptavq3iqef66wbxenh6a2fklibdvid.onion/search?q={query}",                       // Kaizer
-	"http://anima4ffe27xmakwnseih3ic2y7y3l6e7fucwk4oerdn4odf7k74tbid.onion/search?q={query}",                       // Anima
-	"http://tornadoxn3viscgz647shlysdy7ea5zqzwda7hierekeuokh5eh5b3qd.onion/search?q={query}",                       // Tornado
-	"http://tornetupfu7gcgidt33ftnungxzyfq2pygui5qdoyss34xbgx2qruzid.onion/search?q={query}",                       // TorNet
-	"http://torlbmqwtudkorme6prgfpmsnile7ug2zm4u3ejpcncxuhpu4k2j4kyd.onion/index.php?a=search&q={query}",           // Torland
-	"http://findtorroveq5wdnipkaojfpqulxnkhblymc7aramjzajcvpptd4rjqd.onion/search?q={query}",                       // Find Tor
-	"http://2fd6cemt4gmccflhm6imvdfvli3nf7zn6rfrwpsy7uhxrgbypvwf5fad.onion/search?query={query}",                   // Excavator
-	"http://oniwayzz74cv2puhsgx4dpjwieww4wdphsydqvf5q7eyz4myjvyw26ad.onion/search.php?s={query}",                   // Onionway
-	"http://tor66sewebgixwhcqfnp5inzp5x5uohhdy3kvtnyfxc2e5mxiuh34iid.onion/search?q={query}",                       // Tor66
-	"http://3fzh7yuupdfyjhwt3ugzqqof6ulbcl27ecev33knxe3u7goi3vfn2qqd.onion/oss/index.php?search={query}",           // OSS
-	"http://torgolnpeouim56dykfob6jh5r2ps2j73enc42s2um4ufob3ny4fcdyd.onion/?q={query}",                             // Torgol
-	"http://searchgf7gdtauh7bhnbyed4ivxqmuoat3nm6zfrg3ymkq6mtnpye3ad.onion/search?q={query}",                       // The Deep Searches
-	"http://haystak5njsmn2hqkewecpaxetahtwhsbsa64jom2k22z5afxhnpxfid.onion/?q={query}",                             // Haystak
-	"http://torchdeedp3i2jigzjdmfpn5ttjhthh5wbmda2rr3jvqjg5p77c54dqd.onion/search.php?query={query}&action=search", // Torch
+// LoadEngines reads search engine URL templates from a file.
+// Lines starting with '#' and blank lines are ignored.
+func LoadEngines(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var engines []string
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		engines = append(engines, line)
+	}
+	return engines, scanner.Err()
 }
 
 type Searcher struct {
-	client *http.Client
+	client  *http.Client
+	engines []string
 }
 
-func NewSearcher(client *http.Client) *Searcher {
-	return &Searcher{client: client}
+func NewSearcher(client *http.Client, engines []string) *Searcher {
+	return &Searcher{client: client, engines: engines}
 }
 
 // URLCallback is called for each unique URL found during search
@@ -47,9 +50,9 @@ type URLCallback func(url string)
 // Calls the callback function immediately for each unique URL found
 func (s *Searcher) Search(keyword string, callback URLCallback) {
 	foundURLs := make(map[string]bool)
-	onionRegex := regexp.MustCompile(`https?://[a-z2-7]{56}\.onion`)
+	onionRegex := regexp.MustCompile(`https?://[a-z2-7]{16,56}\.onion`)
 
-	for _, engine := range SearchEngines {
+	for _, engine := range s.engines {
 		// Replace {query} with URL-encoded keyword
 		targetURL := strings.Replace(engine, "{query}", url.QueryEscape(keyword), -1)
 

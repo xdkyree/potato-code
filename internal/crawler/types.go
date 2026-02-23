@@ -22,4 +22,5 @@ type CrawlConfig struct {
 	MaxDepth       int
 	MaxPages       int
 	SameDomainOnly bool
+	TorProxyAddr   string // SOCKS5 proxy address for headless solver, e.g. "socks5://tor:9050"
 }

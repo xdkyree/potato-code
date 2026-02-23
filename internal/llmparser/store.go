@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 )
 
 // Store handles ClickHouse operations for LLM extracted data
@@ -12,22 +13,14 @@ type Store struct {
 	conn clickhouse.Conn
 }
 
-// NewStore creates a new ClickHouse store
+// NewStore creates a new ClickHouse store backed by the shared rawstore
+// connection helper so that all services use identical timeout, pooling and
+// compression settings.
 func NewStore(dsn string) (*Store, error) {
-	opts, err := clickhouse.ParseDSN(dsn)
+	conn, err := rawstore.OpenConn(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("parse DSN: %w", err)
+		return nil, fmt.Errorf("llmparser store: %w", err)
 	}
-
-	conn, err := clickhouse.Open(opts)
-	if err != nil {
-		return nil, fmt.Errorf("connect to ClickHouse: %w", err)
-	}
-
-	if err := conn.Ping(context.Background()); err != nil {
-		return nil, fmt.Errorf("ping ClickHouse: %w", err)
-	}
-
 	return &Store{conn: conn}, nil
 }
 
@@ -52,14 +45,14 @@ func (s *Store) EnsureTable(ctx context.Context, tableName string) error {
 			threat_level String,
 			service_type Array(String),
 			source_chunk String,
-			confidence String,
+			confidence UInt8 DEFAULT 0,
 			
 			chunk_index UInt16 DEFAULT 0,
 			total_chunks UInt16 DEFAULT 1,
 			chunk_method String DEFAULT 'unknown',
 			ioc_locations_count UInt16 DEFAULT 0
 		) ENGINE = MergeTree()
-		ORDER BY extracted_at
+		ORDER BY (extracted_at, url)
 	`, tableName)
 
 	if err := s.conn.Exec(ctx, query); err != nil {

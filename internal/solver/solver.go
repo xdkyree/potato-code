@@ -11,6 +11,19 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// silenceUnmarshalErrors is a chromedp error-log function that suppresses
+// "could not unmarshal event" messages caused by Chrome CDP fields that are
+// newer than the cdproto library (e.g. unknown IPAddressSpace / CookiePartitionKey
+// values). These are harmless — chromedp skips the event and continues normally.
+func silenceUnmarshalErrors(format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	if strings.Contains(msg, "could not unmarshal event") {
+		return
+	}
+	// log anything else at error level
+	fmt.Printf("chromedp ERROR: "+format+"\n", args...)
+}
+
 // GetCookiesViaBrowser uses headless Chrome to bypass JavaScript-based access queues
 // and returns valid cookies that can be used by the main crawler.
 //
@@ -43,7 +56,9 @@ func GetCookiesViaBrowser(targetURL, proxyAddr, userAgent string) ([]*http.Cooki
 	defer allocCancel()
 
 	// Create browser context
-	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
+	browserCtx, browserCancel := chromedp.NewContext(allocCtx,
+		chromedp.WithErrorf(silenceUnmarshalErrors),
+	)
 	defer browserCancel()
 
 	// Navigate and wait for the page to settle

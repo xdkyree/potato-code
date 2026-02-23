@@ -125,103 +125,92 @@ func (c *Client) SetSize(setName string) (int64, error) {
 	return c.redis.SCard(c.ctx, setName).Result()
 }
 
-// PushUnique adds to queue only if not in the dedup set
-// Returns true if item was added
+// pushUniqueScript atomically checks the dedup set and pushes to a FIFO list.
+// KEYS[1] = dedup set, KEYS[2] = queue list
+// ARGV[1] = dedup key, ARGV[2] = serialised job payload
+// Returns 1 if added, 0 if already present.
+var pushUniqueScript = redis.NewScript(`
+if redis.call('SADD', KEYS[1], ARGV[1]) == 0 then
+  return 0
+end
+redis.call('RPUSH', KEYS[2], ARGV[2])
+return 1
+`)
+
+// pushWithPriorityScript atomically checks the dedup set and adds to a sorted set.
+// KEYS[1] = dedup set, KEYS[2] = sorted set
+// ARGV[1] = dedup key, ARGV[2] = score (string), ARGV[3] = serialised job payload
+// Returns 1 if added, 0 if already present.
+var pushWithPriorityScript = redis.NewScript(`
+if redis.call('SADD', KEYS[1], ARGV[1]) == 0 then
+  return 0
+end
+redis.call('ZADD', KEYS[2], ARGV[2], ARGV[3])
+return 1
+`)
+
+// PushUnique adds to queue only if not in the dedup set.
+// The check and insert are performed atomically via a Lua script to eliminate
+// the TOCTOU race that a pipeline-based approach has under concurrent workers.
+// Returns true if item was added.
 func (c *Client) PushUnique(queueName, setName string, data interface{}, key string) (bool, error) {
-	// Check if already processed
-	exists, err := c.IsInSet(setName, key)
-	if err != nil {
-		return false, err
-	}
-	if exists {
-		return false, nil // Already processed
-	}
-
-	// Add to set and queue atomically using pipeline
-	pipe := c.redis.Pipeline()
-	pipe.SAdd(c.ctx, setName, key)
-	pipe.RPush(c.ctx, queueName, mustMarshal(data))
-
-	_, err = pipe.Exec(c.ctx)
+	result, err := pushUniqueScript.Run(c.ctx, c.redis,
+		[]string{setName, queueName},
+		key, mustMarshal(data),
+	).Int()
 	if err != nil {
 		return false, fmt.Errorf("failed to push unique: %w", err)
 	}
-
-	return true, nil
+	return result == 1, nil
 }
 
-// PushWithPriority adds to a priority queue (sorted set) with a score
-// Higher scores = higher priority
-// Returns true if item was added (not already in dedup set)
+// PushWithPriority adds to a priority queue (sorted set) with a score.
+// Higher scores = higher priority.
+// The check and insert are performed atomically via a Lua script to eliminate
+// the TOCTOU race that a pipeline-based approach has under concurrent workers.
+// Returns true if item was added (not already in dedup set).
 func (c *Client) PushWithPriority(queueName, setName string, data interface{}, key string, score float64) (bool, error) {
-	// Check if already processed
-	exists, err := c.IsInSet(setName, key)
-	if err != nil {
-		return false, err
-	}
-	if exists {
-		return false, nil // Already processed
-	}
-
-	// Add to set and priority queue (sorted set) atomically
-	pipe := c.redis.Pipeline()
-	pipe.SAdd(c.ctx, setName, key)
-	pipe.ZAdd(c.ctx, queueName, redis.Z{
-		Score:  score,
-		Member: mustMarshal(data),
-	})
-
-	_, err = pipe.Exec(c.ctx)
+	result, err := pushWithPriorityScript.Run(c.ctx, c.redis,
+		[]string{setName, queueName},
+		key, fmt.Sprintf("%g", score), mustMarshal(data),
+	).Int()
 	if err != nil {
 		return false, fmt.Errorf("failed to push with priority: %w", err)
 	}
-
-	return true, nil
+	return result == 1, nil
 }
 
-// PopHighestPriority pops the item with highest score from a priority queue (sorted set)
-// Blocks until an item is available or timeout is reached
-// Returns nil data if queue is empty after timeout
-func (c *Client) PopHighestPriority(queueName string, timeout time.Duration) ([]byte, error) {
-	deadline := time.Now().Add(timeout)
-
-	for {
-		// Try to pop the highest score item (ZPOPMAX)
-		result, err := c.redis.ZPopMax(c.ctx, queueName, 1).Result()
-		if err != nil && err != redis.Nil {
-			return nil, fmt.Errorf("failed to pop from priority queue: %w", err)
-		}
-
-		// If we got an item, return it
-		if len(result) > 0 {
-			return []byte(result[0].Member.(string)), nil
-		}
-
-		// Check if timeout exceeded
-		if time.Now().After(deadline) {
-			return nil, nil // Timeout reached, queue empty
-		}
-
-		// Sleep briefly before retrying (100ms)
-		time.Sleep(100 * time.Millisecond)
+// PopHighestPriority pops the item with highest score from a priority queue (sorted set).
+// Blocks the goroutine natively using BZPOPMAX (Redis 6.2+) until an item is available
+// or the timeout elapses. Pass timeout=0 to block indefinitely.
+// Returns (nil, 0, nil) if the queue is empty after the timeout.
+func (c *Client) PopHighestPriority(queueName string, timeout time.Duration) ([]byte, float64, error) {
+	result, err := c.redis.BZPopMax(c.ctx, timeout, queueName).Result()
+	if err == redis.Nil {
+		return nil, 0, nil // timeout elapsed, queue empty
 	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to pop from priority queue: %w", err)
+	}
+	return []byte(result.Z.Member.(string)), result.Z.Score, nil
 }
 
-// PopHighestPriorityJSON pops and unmarshals JSON data from priority queue
-func (c *Client) PopHighestPriorityJSON(queueName string, timeout time.Duration, dest interface{}) (bool, error) {
-	data, err := c.PopHighestPriority(queueName, timeout)
+// PopHighestPriorityJSON pops and unmarshals JSON data from priority queue.
+// Also returns the original ZSet score so callers can preserve it for retries.
+func (c *Client) PopHighestPriorityJSON(queueName string, timeout time.Duration, dest interface{}) (bool, float64, error) {
+	data, score, err := c.PopHighestPriority(queueName, timeout)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	if data == nil {
-		return false, nil // Queue empty
+		return false, 0, nil // Queue empty
 	}
 
 	if err := json.Unmarshal(data, dest); err != nil {
-		return false, fmt.Errorf("failed to unmarshal data: %w", err)
+		return false, 0, fmt.Errorf("failed to unmarshal data: %w", err)
 	}
 
-	return true, nil
+	return true, score, nil
 }
 
 // PriorityQueueLength returns the number of items in a priority queue (sorted set)
@@ -284,6 +273,7 @@ type RetryJob struct {
 	Attempts      int             `json:"attempts"`
 	LastError     string          `json:"last_error,omitempty"`
 	OriginalQueue string          `json:"original_queue"`
+	OriginalScore float64         `json:"original_score,omitempty"` // Preserved ZSet score for priority queue reinsertion
 }
 
 // GetRetryAttempts gets the current retry attempt count for an item
@@ -374,6 +364,56 @@ func (c *Client) PushForRetry(retryQueueName string, data interface{}, itemKey s
 	return true, nil
 }
 
+// PushForRetryPriority is like PushForRetry but stores the item's original priority-queue
+// score so that PopRetryReadyToPriorityQueue can reinstate it at the correct priority.
+func (c *Client) PushForRetryPriority(retryQueueName string, data interface{}, itemKey string, lastError string, originalScore float64) (bool, error) {
+	attempts, err := c.GetRetryAttempts(retryQueueName, itemKey)
+	if err != nil {
+		return false, fmt.Errorf("failed to get retry attempts: %w", err)
+	}
+
+	if attempts >= MaxRetries {
+		log.Printf("Max retries (%d) exceeded for %s in %s, discarding", MaxRetries, itemKey, retryQueueName)
+		c.ClearRetryAttempts(retryQueueName, itemKey)
+		return false, nil
+	}
+
+	newAttempts := attempts + 1
+	if err := c.SetRetryAttempts(retryQueueName, itemKey, newAttempts); err != nil {
+		return false, fmt.Errorf("failed to set retry attempts: %w", err)
+	}
+
+	delay := InitialRetryDelay * time.Duration(1<<uint(attempts))
+	if delay > MaxRetryDelay {
+		delay = MaxRetryDelay
+	}
+
+	retryAt := time.Now().Add(delay)
+	dataJSON, err := json.Marshal(data)
+	if err != nil {
+		return false, fmt.Errorf("failed to marshal data: %w", err)
+	}
+
+	retryJob := RetryJob{
+		Data:          dataJSON,
+		Attempts:      newAttempts,
+		LastError:     lastError,
+		OriginalScore: originalScore,
+	}
+
+	err = c.redis.ZAdd(c.ctx, retryQueueName, redis.Z{
+		Score:  float64(retryAt.Unix()),
+		Member: mustMarshal(retryJob),
+	}).Err()
+	if err != nil {
+		return false, fmt.Errorf("failed to push to retry queue: %w", err)
+	}
+
+	log.Printf("Scheduled priority retry #%d for %s in %s after %v (original score=%.0f), error: %s",
+		newAttempts, itemKey, retryQueueName, delay, originalScore, lastError)
+	return true, nil
+}
+
 // PopRetryReady checks retry queue and moves ready items back to main queue
 // Returns the number of items moved
 func (c *Client) PopRetryReady(retryQueueName, mainQueueName string) (int, error) {
@@ -451,10 +491,13 @@ func (c *Client) PopRetryReadyToPriorityQueue(retryQueueName, mainQueueName stri
 			continue
 		}
 
-		// Push back to priority queue (sorted set) with score based on retry attempts
-		// Higher attempts = lower priority (higher score value in ZPopMax means higher priority)
-		// We use negative attempts so items with fewer retries get processed first
-		score := float64(-retryJob.Attempts)
+		// Push back to priority queue using the original threat score so high-priority
+		// items remain high-priority after retry, consistent with the main queue convention.
+		// Fall back to the minimum threshold score (50) if no score was stored.
+		score := retryJob.OriginalScore
+		if score == 0 {
+			score = 50 // minimum extractor threshold
+		}
 
 		if err := c.redis.ZAdd(c.ctx, mainQueueName, redis.Z{
 			Score:  score,

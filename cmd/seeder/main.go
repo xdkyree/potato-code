@@ -33,29 +33,30 @@ func main() {
 		Timeout:   60 * time.Second,
 	}
 
-// 2. Create Monitor with retry logic
-var monitor *seeder.Monitor
-maxRetries := 10
-retryDelay := 2 * time.Second
+	// 2. Create Monitor with retry logic
+	enginesFile := config.GetEnv("SEEDER_ENGINES_FILE", "/app/data/seeder-engines.txt")
+	var monitor *seeder.Monitor
+	maxRetries := 10
+	retryDelay := 2 * time.Second
 
-for i := 0; i < maxRetries; i++ {
-var err error
-monitor, err = seeder.NewMonitor(redisURL, torConfig, checkInterval)
-if err == nil {
-break
-}
+	for i := 0; i < maxRetries; i++ {
+		var err error
+		monitor, err = seeder.NewMonitor(redisURL, torConfig, checkInterval, enginesFile)
+		if err == nil {
+			break
+		}
 
-if i < maxRetries-1 {
-log.Printf("Failed to create monitor (attempt %d/%d): %v", i+1, maxRetries, err)
-log.Printf("Retrying in %v...", retryDelay)
-time.Sleep(retryDelay)
-retryDelay *= 2 // Exponential backoff
-} else {
-log.Fatalf("Failed to create monitor after %d attempts: %v", maxRetries, err)
-}
-}
+		if i < maxRetries-1 {
+			log.Printf("Failed to create monitor (attempt %d/%d): %v", i+1, maxRetries, err)
+			log.Printf("Retrying in %v...", retryDelay)
+			time.Sleep(retryDelay)
+			retryDelay *= 2 // Exponential backoff
+		} else {
+			log.Fatalf("Failed to create monitor after %d attempts: %v", maxRetries, err)
+		}
+	}
 
-log.Println("✓ Monitor created successfully")
+	log.Println("✓ Monitor created successfully")
 
 	// 3. Start
 	monitor.Start()
