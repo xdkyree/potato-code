@@ -13,6 +13,7 @@ import (
 	"github.com/kyree/darkweb-intel-pipeline/internal/contenthash"
 	"github.com/kyree/darkweb-intel-pipeline/internal/crawler"
 	"github.com/kyree/darkweb-intel-pipeline/internal/extractor"
+	"github.com/kyree/darkweb-intel-pipeline/internal/filter"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 	"github.com/kyree/darkweb-intel-pipeline/internal/torhttp"
@@ -115,10 +116,20 @@ func main() {
 	tableCancel()
 	log.Printf("✓ Table '%s' ready", tableName)
 
+	// 5. Initialize hazmat filter
+	cfgData := config.Load()
+	hazmatFilter := filter.NewHazmatFilter()
+	fileLoader := filter.NewOSFileLoader()
+	if err := hazmatFilter.LoadTermsFromFile(cfgData.Filter.HazmatFilePath, fileLoader); err != nil {
+		log.Fatalf("Failed to load hazmat terms from %s: %v", cfgData.Filter.HazmatFilePath, err)
+	}
+	log.Printf("✓ Loaded %d hazmat terms from %s", hazmatFilter.TermCount(), cfgData.Filter.HazmatFilePath)
+
 	log.Printf("Worker ready. Waiting for URLs to crawl...")
 	log.Printf("Config: max_depth=%d, max_pages=%d, table=%s\n", cfg.MaxDepth, cfg.MaxPages, tableName)
 
 	processedCount := 0
+	droppedHazmatCount := 0
 	batchSize := 10
 	batchTimeout := 30 * time.Second
 	var batchRows []rawstore.RawWebPage
@@ -207,7 +218,7 @@ func main() {
 			}
 			if processedCount > 0 && processedCount%10 == 0 {
 				stats, _ := queueClient.GetStats()
-				log.Printf("Idle. Processed: %d | Queue stats: %v", processedCount, stats)
+				log.Printf("Idle. Processed: %d (dropped hazmat: %d) | Queue stats: %v", processedCount, droppedHazmatCount, stats)
 			}
 			continue
 		}
@@ -240,6 +251,19 @@ func main() {
 				markdown = extractor.ExtractTextFromHTML(string(result.HTMLContent))
 			} else {
 				markdown = md
+			}
+		}
+
+		// Check for hazmat content BEFORE storing
+		if markdown != "" {
+			containsHazmat, matchedTerm := hazmatFilter.ContainsHazmatTerm(markdown)
+			if containsHazmat {
+				log.Printf("  ⚠ HAZMAT: Dropping URL (matched term: %s): %s", matchedTerm, urlData.URL)
+				droppedHazmatCount++
+				if droppedHazmatCount%10 == 0 {
+					log.Printf("  [Stats] Dropped %d hazmat URLs so far", droppedHazmatCount)
+				}
+				continue
 			}
 		}
 

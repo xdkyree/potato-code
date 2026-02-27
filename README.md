@@ -609,7 +609,33 @@ One keyword per line. Used as the allow-list gate in the filter pipeline and as 
 
 ## Utility Scripts
 
-Two helper scripts are provided for database maintenance. Both compile their respective Go command on the fly before running.
+Three helper scripts are provided for database maintenance and recovery. All compile their respective Go command on the fly before running.
+
+### `run-requeue-failed.sh` — Retry failed LLM analyses
+
+Identifies URLs that were queued for LLM analysis but failed processing (e.g., due to timeouts), and re-adds them to the priority queue. This tool intelligently excludes:
+- URLs with successful extractions in the `llm_extracted` table
+- URLs explicitly rejected by filters or marked as irrelevant by the LLM
+
+**Important:** By default, this tool applies the current filter pipeline (keyword allow-list → hazmat block-list → SimHash dedup) to each URL before requeuing. This catches URLs that were queued before filters were properly configured and would now be rejected.
+
+```bash
+export CLICKHOUSE_DSN="tcp://localhost:9000?username=default&password=secret"
+export REDIS_URL="redis://localhost:6379"     # optional, default used if unset
+
+./run-requeue-failed.sh --dry-run              # preview URLs that would be requeued
+./run-requeue-failed.sh                        # requeue all failed URLs (with filtering)
+./run-requeue-failed.sh --limit 100            # requeue only first 100 URLs
+./run-requeue-failed.sh --apply-filters=false  # skip filter validation (not recommended)
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--dry-run` | off | Preview URLs to requeue without making changes |
+| `--limit N` | 0 | Maximum number of URLs to requeue (0 = no limit) |
+| `--apply-filters` | `true` | Apply filter pipeline before requeuing (recommended to catch URLs that should have been filtered initially) |
+
+**Use case:** After fixing connectivity issues (e.g., Ollama timeouts), run this to retry all URLs that failed during the outage without reprocessing successfully analyzed or legitimately filtered content. The filter pipeline ensures URLs with hazmat content (CSAM, violence) that slipped through before filters were configured are now properly excluded.
 
 ### `run-cleanup.sh` — SimHash rebuild & DB cleanup
 

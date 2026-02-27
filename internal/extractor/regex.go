@@ -40,8 +40,42 @@ var (
 	onionV2Pattern = regexp.MustCompile(`\b[a-z2-7]{16}\.onion\b`)
 
 	// Telegram handles (@username)
-	telegramPatternStrict = regexp.MustCompile(`@[a-zA-Z0-9_]{5,32}\b`)
+	// Rules: must start with a letter, only [a-zA-Z0-9_] allowed (no dots/hyphens/plus),
+	// total length 5–32. We also strip emails before matching and apply a blacklist.
+	telegramPatternStrict = regexp.MustCompile(`@[a-zA-Z][a-zA-Z0-9_]{4,31}\b`)
+)
 
+// telegramBlacklist contains lowercase names that are email domains / providers,
+// not Telegram handles. Extend as needed.
+var telegramBlacklist = map[string]bool{
+	"@gmail":      true,
+	"@yahoo":      true,
+	"@hotmail":    true,
+	"@outlook":    true,
+	"@proton":     true,
+	"@protonmail": true,
+	"@tutanota":   true,
+	"@yandex":     true,
+	"@mail2tor":   true,
+	"@tormail":    true,
+	"@onionmail":  true,
+	"@keemail":    true,
+	"@email":      true,
+	"@example":    true,
+	"@icloud":     true,
+	"@fastmail":   true,
+	"@riseup":     true,
+	"@disroot":    true,
+	"@guerrilla":  true,
+	"@cock":       true,
+	"@airmail":    true,
+	"@mailfence":  true,
+	"@posteo":     true,
+	"@zohomail":   true,
+	"@skiff":      true,
+}
+
+var (
 	// IPv4 addresses (with port optional)
 	ipv4Pattern = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(?::[0-9]{1,5})?\b`)
 )
@@ -130,9 +164,16 @@ func ExtractHardIndicators(text string) HardIOCs {
 		}
 	}
 
-	// Extract Telegram handles
-	for _, match := range telegramPatternStrict.FindAllString(text, -1) {
+	// Extract Telegram handles.
+	// Strip email addresses first so that the domain part of "user@gmail.com"
+	// is never mistaken for a Telegram handle.
+	telegramText := emailPatternStrict.ReplaceAllString(text, " ")
+	for _, match := range telegramPatternStrict.FindAllString(telegramText, -1) {
 		normalized := strings.ToLower(match)
+		// Skip well-known email provider names and other blacklisted tokens.
+		if telegramBlacklist[normalized] {
+			continue
+		}
 		if !seenTelegram[normalized] {
 			seenTelegram[normalized] = true
 			iocs.Telegram = append(iocs.Telegram, match)

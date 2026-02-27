@@ -111,7 +111,7 @@ func NewOllamaService(url, model string) *OllamaService {
 					KeepAlive: 30 * time.Second,
 				}).DialContext,
 				TLSHandshakeTimeout:   10 * time.Second,
-				ResponseHeaderTimeout: 180 * time.Second, // 3 minutes for response headers
+				ResponseHeaderTimeout: 360 * time.Second, // 6 minutes for response headers (must exceed per-chunk timeout of 5 min)
 				ExpectContinueTimeout: 1 * time.Second,
 				MaxIdleConns:          10,
 				IdleConnTimeout:       90 * time.Second,
