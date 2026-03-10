@@ -73,6 +73,41 @@ ORDER BY (extracted_at, url)
 SETTINGS index_granularity = 8192
 COMMENT 'LLM-extracted threat intelligence from crawled pages with smart chunking metadata';
 
+-- Full-page screenshots captured after LLM analysis
+CREATE TABLE IF NOT EXISTS screenshots (
+    url String,
+    captured_at DateTime DEFAULT now(),
+    format LowCardinality(String) DEFAULT 'jpeg',
+    width UInt32,
+    height UInt32,
+    file_size_bytes UInt64,
+    image_blob String CODEC(ZSTD(3)),
+    capture_error String DEFAULT '',
+    source_extracted_at DateTime DEFAULT now()
+) ENGINE = MergeTree
+ORDER BY (captured_at, url)
+SETTINGS index_granularity = 8192
+COMMENT 'Full-page screenshots captured from URLs that were processed by the LLM stage';
+
+-- HITL review records (per llm_extracted row/chunk)
+CREATE TABLE IF NOT EXISTS hitl_reviews (
+    url String,
+    extracted_at DateTime,
+    chunk_index UInt16,
+    reviewed_at DateTime DEFAULT now(),
+    analyst_id String,
+    label String,
+    verified_title String,
+    verified_item_type String,
+    verified_vendor String,
+    verified_price String,
+    verified_description String,
+    note String
+) ENGINE = ReplacingMergeTree(reviewed_at)
+ORDER BY (url, extracted_at, chunk_index)
+SETTINGS index_granularity = 8192
+COMMENT 'Human review output per extracted LLM chunk with analyst-verified fields';
+
 -- Create materialized view for basic statistics
 CREATE MATERIALIZED VIEW IF NOT EXISTS raw_stats
 ENGINE = SummingMergeTree

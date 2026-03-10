@@ -63,17 +63,15 @@ services:
   #     - REDIS_HOSTS=local:redis:${REDIS_PORT}
 
   tor:
-    image: osminogin/tor-simple:latest
+    image: dperson/torproxy:latest
     container_name: tor
     restart: unless-stopped
     networks:
       - tor-network
     ports:
       - "${TOR_SOCKS_PORT_EXTERNAL}:9050"
-    volumes:
-      - ./tor-config/torrc:/etc/tor/torrc:ro
-      - tor-data:/var/lib/tor
-    command: tor --NewCircuitPeriod ${TOR_NEW_CIRCUIT_PERIOD}
+    environment:
+      - TOR_NewCircuitPeriod=${TOR_NEW_CIRCUIT_PERIOD}
     healthcheck:
       test: ["CMD-SHELL", "curl --socks5 localhost:9050 --silent --fail http://check.torproject.org > /dev/null || exit 1"]
       interval: 30s
@@ -169,7 +167,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./data:/app/data:ro
+      - ./hazmat_terms.txt:/app/hazmat_terms.txt:ro
     env_file:
       - .env
     security_opt:
@@ -194,13 +192,56 @@ services:
     networks:
       - tor-network
       - queue-network
-    volumes:
-      - ./data:/app/data:ro
     env_file:
       - .env
     restart: unless-stopped
     deploy:
       replicas: ${SEEDER_REPLICAS}
+
+  screenshot:
+    build:
+      context: .
+      dockerfile: Dockerfile.screenshot
+    depends_on:
+      tor:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+        restart: true
+    networks:
+      - tor-network
+      - queue-network
+      - data-network
+    env_file:
+      - .env
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      replicas: ${SCREENSHOT_REPLICAS:-1}
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    networks:
+      - data-network
+      - queue-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - HITL_ADDR=:8090
+      - HITL_STATIC_DIR=/app/web-dist
+      - HITL_ALLOWED_ORIGINS=${HITL_ALLOWED_ORIGINS:-http://localhost:8090,http://localhost:5173}
+      - CLICKHOUSE_HITL_TABLE=${CLICKHOUSE_HITL_TABLE:-hitl_reviews}
+      - CLICKHOUSE_SCREENSHOT_TABLE=${CLICKHOUSE_SCREENSHOT_TABLE:-screenshots}
+      - REDIS_URL=${REDIS_URL}
+    ports:
+      - "${HITL_DASHBOARD_PORT:-8090}:8090"
+    restart: unless-stopped
 
 networks:
   queue-network:
@@ -214,7 +255,6 @@ networks:
 
 volumes:
   redis-data:
-  tor-data:
   # redis-insight-data:
   # clickhouse-data:
   # ollama-data:

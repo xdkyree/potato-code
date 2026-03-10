@@ -255,6 +255,33 @@ Pulls priority-ordered URLs from the LLM queue, filters them through a 3-stage d
 On `ErrIrrelevantContent` (content classified as directory/login by LLM): no retry, mark as processed.  
 On other errors: push to `retry:raw_to_llm` sorted set with exponential backoff, preserving `OriginalScore`.
 
+### HITL Dashboard
+
+`dashboard` is a review-focused web worker that serves a Vite frontend and a Go API from one container.
+
+Capabilities:
+- Filter `llm_extracted` rows by `item_type` and reviewed status.
+- Review each extracted chunk independently (`url + extracted_at + chunk_index`).
+- Preview latest successful screenshot per URL from `screenshots`.
+- Submit analyst review labels and verified fields (`title`, `item_type`, `vendor`, `price`, `description`).
+
+Labels used by the dashboard:
+- `Botnet`, `DDoS`, `Market`, `Leak`, `Ransomware`, `Malware`, `Other`.
+- `Other` requires a note.
+
+Review output is stored in `hitl_reviews` (ReplacingMergeTree) so source `llm_extracted` remains immutable.
+
+### Screenshot Worker (Post-LLM)
+
+A dedicated screenshot worker consumes `queue:llm_to_screenshot` and captures full-page JPEG screenshots for URLs already processed by LLM.
+
+Behavior:
+- Primary trigger: after successful LLM extraction, `llmparser` enqueues URL to `queue:llm_to_screenshot` via `PushUnique` + `set:screenshot_queued`.
+- Backfill trigger: screenshot worker periodically scans `llm_extracted` for URLs missing in `screenshots` and enqueues bounded batches.
+- Capture runtime: headless Chromium (`chromedp`) with Tor SOCKS5 proxy.
+- Storage: screenshot bytes + metadata in ClickHouse table `screenshots`.
+- Retries: transient capture errors are pushed to `retry:llm_to_screenshot` with exponential backoff; permanent URL-validation errors are stored with `capture_error` and marked processed.
+
 > **Note:** The filter's dynamic keyword Redis key now defaults to `seeder:keywords` (same set the Seeder writes to). If you need a separate key, set `FILTER_DYNAMIC_KEYWORDS_KEY` explicitly in `.env`. A startup warning is logged when the configured set is empty.
 
 ### Supporting Infrastructure
@@ -291,14 +318,18 @@ On other errors: push to `retry:raw_to_llm` sorted set with exponential backoff,
 | `queue:urls_to_crawl` | List (FIFO) | URLs waiting to be crawled | Seeder, Crawler | Crawler |
 | `queue:files_to_extract` | List (FIFO) | URLs with Markdown ready for IOC extraction | Crawler | Extractor |
 | `queue:raw_to_llm` | Sorted Set (priority↑) | URLs approved for LLM; score = threat score | Extractor | LLM Parser |
+| `queue:llm_to_screenshot` | List (FIFO) | URLs already processed by LLM and ready for screenshot capture | LLM Parser, Screenshot backfill | Screenshot Worker |
 | `retry:urls_to_crawl` | Sorted Set | Crawl retries; score = unix timestamp when ready | Crawler | Crawler retry loop |
 | `retry:files_to_extract` | Sorted Set | Extract retries | Extractor | Extractor retry loop |
 | `retry:raw_to_llm` | Sorted Set | LLM retries (original score preserved) | LLM Parser | LLM Parser retry loop |
+| `retry:llm_to_screenshot` | Sorted Set | Screenshot retries with exponential backoff | Screenshot Worker | Screenshot retry loop |
 | `set:crawled_urls` | Set | URL-level dedup | Crawler | Crawler |
 | `set:crawled_content_hash` | Set | SimHash content dedup | Crawler | Crawler |
 | `set:extract_queued` | Set | Prevents double-enqueue to extractor | Crawler | Crawler |
 | `set:llm_queued` | Set | Prevents double-enqueue to LLM | Extractor | Extractor |
 | `set:llm_processed` | Set | Prevents re-processing by LLM | LLM Parser | LLM Parser |
+| `set:screenshot_queued` | Set | Prevents double-enqueue to screenshot worker | LLM Parser, Screenshot backfill | Screenshot Worker |
+| `set:screenshot_processed` | Set | Prevents duplicate screenshot processing | Screenshot Worker | Screenshot Worker |
 | `seeder:keywords` | Set | Search keywords — **must be manually pre-populated** | *(manual)* | Seeder, Extractor, LLM Parser |
 | `seeder:ready` | String | Signals crawler that seeder completed first cycle | Seeder | Crawler |
 | `seeder:last_crawled` | Hash | Per-URL last-crawl unix timestamp (24 h recrawl gate) | Seeder | Seeder |

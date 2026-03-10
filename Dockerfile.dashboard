@@ -1,0 +1,30 @@
+# Frontend build stage
+FROM node:20-alpine AS web-builder
+WORKDIR /web
+COPY web/dashboard/package.json ./package.json
+COPY web/dashboard/tsconfig.json ./tsconfig.json
+COPY web/dashboard/vite.config.ts ./vite.config.ts
+COPY web/dashboard/postcss.config.js ./postcss.config.js
+COPY web/dashboard/tailwind.config.js ./tailwind.config.js
+COPY web/dashboard/index.html ./index.html
+COPY web/dashboard/src ./src
+RUN npm install --no-audit --no-fund && npm run build
+
+# Go build stage
+FROM golang:1.24-alpine AS go-builder
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o dashboard ./cmd/dashboard
+
+# Runtime stage
+FROM alpine:3.19
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=go-builder /build/dashboard /app/dashboard
+COPY --from=web-builder /web/dist /app/web-dist
+ENV HITL_STATIC_DIR=/app/web-dist
+ENV HITL_ADDR=:8090
+EXPOSE 8090
+CMD ["/app/dashboard"]

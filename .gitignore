@@ -31,3 +31,28 @@ stix_*.json
 .env
 config.local.yaml
 clickhouse-config
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+
+# Frontend
+node_modules/
+dist/
+
+# Runtime artifacts
+*.log
+*.pid
+tmp/
+
+# Local build outputs
+/dashboard
+/screenshot
+
+# OS cruft
+.DS_Store
+Thumbs.db

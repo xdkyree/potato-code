@@ -12,21 +12,25 @@ import (
 
 // Queue names used throughout the pipeline
 const (
-	QueueURLsToCrawl    = "queue:urls_to_crawl"
-	QueueFilesToExtract = "queue:files_to_extract"
-	QueueRawToLLM       = "queue:raw_to_llm"
+	QueueURLsToCrawl     = "queue:urls_to_crawl"
+	QueueFilesToExtract  = "queue:files_to_extract"
+	QueueRawToLLM        = "queue:raw_to_llm"
+	QueueLLMToScreenshot = "queue:llm_to_screenshot"
 
 	// Retry queues (sorted sets with timestamp as score)
-	RetryURLsToCrawl    = "retry:urls_to_crawl"
-	RetryFilesToExtract = "retry:files_to_extract"
-	RetryRawToLLM       = "retry:raw_to_llm"
+	RetryURLsToCrawl     = "retry:urls_to_crawl"
+	RetryFilesToExtract  = "retry:files_to_extract"
+	RetryRawToLLM        = "retry:raw_to_llm"
+	RetryLLMToScreenshot = "retry:llm_to_screenshot"
 
 	// Sets for deduplication
-	SetCrawledURLs        = "set:crawled_urls"
-	SetCrawledContentHash = "set:crawled_content_hash"
-	SetExtractQueued      = "set:extract_queued"
-	SetLLMQueued          = "set:llm_queued"
-	SetLLMProcessed       = "set:llm_processed"
+	SetCrawledURLs         = "set:crawled_urls"
+	SetCrawledContentHash  = "set:crawled_content_hash"
+	SetExtractQueued       = "set:extract_queued"
+	SetLLMQueued           = "set:llm_queued"
+	SetLLMProcessed        = "set:llm_processed"
+	SetScreenshotQueued    = "set:screenshot_queued"
+	SetScreenshotProcessed = "set:screenshot_processed"
 )
 
 // Retry configuration
@@ -225,6 +229,7 @@ func (c *Client) GetStats() (map[string]int64, error) {
 	queues := []string{
 		QueueURLsToCrawl,
 		QueueFilesToExtract,
+		QueueLLMToScreenshot,
 	}
 
 	for _, q := range queues {
@@ -245,6 +250,7 @@ func (c *Client) GetStats() (map[string]int64, error) {
 	// Add set sizes
 	sets := []string{
 		SetCrawledURLs,
+		SetScreenshotProcessed,
 	}
 
 	for _, s := range sets {

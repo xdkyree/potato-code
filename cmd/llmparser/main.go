@@ -27,6 +27,7 @@ func main() {
 	}
 	tableName := config.GetEnv("CLICKHOUSE_LLM_TABLE", "llm_extracted")
 	rawTableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
+	screenshotTableName := config.GetEnv("CLICKHOUSE_SCREENSHOT_TABLE", "screenshots")
 
 	// Connect to Redis
 	queueClient, err := queue.NewClient(redisURL)
@@ -306,6 +307,23 @@ func main() {
 		_, err = queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
 		if err != nil {
 			log.Printf("  Error marking as processed: %v", err)
+		}
+
+		// Trigger screenshot stage for LLM-analyzed URLs.
+		screenshotJob := map[string]interface{}{
+			"url":                 job.URL,
+			"source_extracted_at": time.Now().UTC(),
+		}
+		screenshotQueued, screenshotErr := queueClient.PushUnique(
+			queue.QueueLLMToScreenshot,
+			queue.SetScreenshotQueued,
+			screenshotJob,
+			job.URL,
+		)
+		if screenshotErr != nil {
+			log.Printf("  Error queueing screenshot job: %v", screenshotErr)
+		} else if screenshotQueued {
+			log.Printf("  ✓ Queued for screenshot capture (table: %s)", screenshotTableName)
 		}
 
 		// Clear retry attempts on success
