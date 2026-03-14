@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,7 +29,7 @@ func Load() Config {
 			HazmatFilePath:       GetEnv("FILTER_HAZMAT_FILE", "data/hazmat_terms.txt"),
 			CriticalKeywordsFile: GetEnv("CRITICAL_KEYWORDS_FILE", "data/critical-keywords.txt"),
 			DynamicKeywordsKey:   GetEnv("FILTER_DYNAMIC_KEYWORDS_KEY", "seeder:keywords"),
-			SimhashTTL:           getEnvDuration("FILTER_SIMHASH_TTL", 7*24*time.Hour),
+			SimhashTTL:           GetEnvDuration("FILTER_SIMHASH_TTL", 7*24*time.Hour),
 		},
 	}
 }
@@ -62,8 +63,27 @@ func GetEnv(key, defaultValue string) string {
 	return defaultValue
 }
 
-// getEnvDuration retrieves a duration environment variable or returns a default value.
-func getEnvDuration(key string, defaultValue time.Duration) time.Duration {
+// GetRequiredEnv retrieves an environment variable or returns an error if it is unset.
+func GetRequiredEnv(key string) (string, error) {
+	value := os.Getenv(key)
+	if value == "" {
+		return "", fmt.Errorf("%s environment variable is required", key)
+	}
+	return value, nil
+}
+
+// GetEnvInt retrieves an integer environment variable or returns a default value.
+func GetEnvInt(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		if parsed, err := strconv.Atoi(value); err == nil {
+			return parsed
+		}
+	}
+	return defaultValue
+}
+
+// GetEnvDuration retrieves a duration environment variable or returns a default value.
+func GetEnvDuration(key string, defaultValue time.Duration) time.Duration {
 	if value := os.Getenv(key); value != "" {
 		if duration, err := time.ParseDuration(value); err == nil {
 			return duration

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log"
-	"os"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/kyree/darkweb-intel-pipeline/internal/intelligence"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
+	"github.com/kyree/darkweb-intel-pipeline/internal/seeder"
 )
 
 // Extractor Worker: Pulls markdown from raw table, extracts HardIOCs, triggers LLM if needed
@@ -47,15 +47,15 @@ func main() {
 	defer cancel()
 
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 	rawTable := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 	iocTable := config.GetEnv("CLICKHOUSE_IOC_TABLE", "hard_iocs")
 
 	// Connect to Redis
-	queueClient, err := queue.NewClient(redisURL)
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
@@ -80,7 +80,7 @@ func main() {
 
 	// Fetch seeder keywords from Redis for threat detection
 	redisClient := queueClient.GetRedisClient()
-	seederKeywords, err := redisClient.SMembers(ctx, "seeder:keywords").Result()
+	seederKeywords, err := redisClient.SMembers(ctx, seeder.RedisKeyKeywords).Result()
 	if err != nil {
 		log.Printf("Warning: Failed to fetch seeder keywords: %v (using defaults only)", err)
 		seederKeywords = []string{}
@@ -90,8 +90,8 @@ func main() {
 	log.Println("Worker ready. Waiting for URLs to extract...")
 
 	processedCount := 0
-	batchSize := 10
-	batchTimeout := 30 * time.Second
+	batchSize := config.GetEnvInt("EXTRACTOR_BATCH_SIZE", 10)
+	batchTimeout := config.GetEnvDuration("EXTRACTOR_BATCH_TIMEOUT", 30*time.Second)
 	var batchRows []HardIOCRecord
 	lastBatchTime := time.Now()
 
@@ -162,8 +162,6 @@ func main() {
 			continue
 		}
 
-		log.Printf("Extracting HardIOCs from: %s", jobData.URL)
-
 		// Fetch markdown from ClickHouse
 		readCtx, cancelRead := context.WithTimeout(ctx, 10*time.Second)
 		var rawRows []rawstore.RawWebPage
@@ -211,11 +209,6 @@ func main() {
 
 		// Clear retry attempts on success
 		queueClient.ClearRetryAttempts(queue.RetryFilesToExtract, jobData.URL)
-
-		log.Printf("  ✓ Extracted %d HardIOCs: %d wallets, %d emails, %d onions, %d telegram, %d IPs",
-			hardIOCs.Count(),
-			len(hardIOCs.CryptoWallets), len(hardIOCs.Emails),
-			len(hardIOCs.OnionLinks), len(hardIOCs.Telegram), len(hardIOCs.IPAddresses))
 
 		// Use Intelligence Sentry for weighted decision (includes subscribed keywords)
 		decision := intelligence.ShouldAnalyze(content, hardIOCs)

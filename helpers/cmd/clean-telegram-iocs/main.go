@@ -13,12 +13,13 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 )
@@ -103,9 +104,9 @@ func main() {
 	workers := flag.Int("workers", 8, "Parallel workers for filtering")
 	flag.Parse()
 
-	dsn := os.Getenv("CLICKHOUSE_DSN")
-	if dsn == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	dsn, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	log.Println("Connecting to ClickHouse...")
@@ -134,7 +135,7 @@ func main() {
 	}
 
 	if *dryRun {
-		log.Println("⚠  DRY RUN — no writes will be made")
+		log.Println("⚠  DRY RUN - no writes will be made")
 	}
 
 	// Worker pipeline: fan-out rows, fan-in (url, newTelegram) pairs that differ.
@@ -157,7 +158,7 @@ func main() {
 
 				var handles []string
 				if err := json.Unmarshal([]byte(row.Telegram), &handles); err != nil {
-					// Unparseable — treat as empty (corrupted entry).
+					// Unparseable - treat as empty (corrupted entry).
 					handles = nil
 				}
 

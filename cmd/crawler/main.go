@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/kyree/darkweb-intel-pipeline/internal/filter"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
+	"github.com/kyree/darkweb-intel-pipeline/internal/seeder"
 	"github.com/kyree/darkweb-intel-pipeline/internal/torhttp"
 )
 
@@ -30,33 +30,17 @@ func main() {
 	torHost := config.GetEnv("TOR_SOCKS_HOST", "tor")
 	torPortStr := config.GetEnv("TOR_SOCKS_PORT", "9050")
 	torPort, _ := strconv.Atoi(torPortStr)
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	tableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 
 	// 1. Connect to Redis queue with retry logic
-	var queueClient *queue.Client
-	maxRetries := 10
-	retryDelay := 2 * time.Second
-
-	for i := 0; i < maxRetries; i++ {
-		var err error
-		queueClient, err = queue.NewClient(redisURL)
-		if err == nil {
-			break
-		}
-
-		if i < maxRetries-1 {
-			log.Printf("Failed to connect to Redis (attempt %d/%d): %v", i+1, maxRetries, err)
-			log.Printf("Retrying in %v...", retryDelay)
-			time.Sleep(retryDelay)
-			retryDelay *= 2 // Exponential backoff
-		} else {
-			log.Fatalf("Failed to connect to Redis after %d attempts: %v", maxRetries, err)
-		}
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
+	if err != nil {
+		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
 	defer queueClient.Close()
 
@@ -67,7 +51,7 @@ func main() {
 		// Get direct Redis client from queue client to check key
 		redisClient := queueClient.GetRedisClient()
 		for {
-			val, err := redisClient.Get(ctx, "seeder:ready").Result()
+			val, err := redisClient.Get(ctx, seeder.RedisKeyReady).Result()
 			if err == nil && val == "1" {
 				log.Println("✓ Seeder is ready, starting crawler...")
 				break
@@ -130,8 +114,8 @@ func main() {
 
 	processedCount := 0
 	droppedHazmatCount := 0
-	batchSize := 10
-	batchTimeout := 30 * time.Second
+	batchSize := config.GetEnvInt("CRAWLER_BATCH_SIZE", 10)
+	batchTimeout := config.GetEnvDuration("CRAWLER_BATCH_TIMEOUT", 30*time.Second)
 	var batchRows []rawstore.RawWebPage
 	var batchURLsToQueue []string // Track URLs to queue after successful batch insert
 	lastBatchTime := time.Now()
@@ -223,12 +207,14 @@ func main() {
 			continue
 		}
 
-		log.Printf("Crawling [depth=%d]: %s", urlData.Depth, urlData.URL)
-
 		// Crawl the URL
 		result, err := service.CrawlSingleURL(urlData.URL, urlData.Depth)
 		if err != nil {
 			log.Printf("  Warning: Crawl failed: %v", err)
+			if isNonRetriableCrawlError(err) {
+				log.Printf("  - Non-retriable network error, dropping URL without retry: %s", urlData.URL)
+				continue
+			}
 			// Push to retry queue instead of discarding
 			_, retryErr := queueClient.PushForRetry(
 				queue.RetryURLsToCrawl,
@@ -374,4 +360,26 @@ func main() {
 			flushBatch()
 		}
 	}
+}
+
+func isNonRetriableCrawlError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	msg := strings.ToLower(err.Error())
+	nonRetriableMarkers := []string{
+		"host unreachable",
+		"no more hsdir available to query",
+		"resolve failed",
+		"lookup .onion: no such host",
+	}
+
+	for _, marker := range nonRetriableMarkers {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+
+	return false
 }

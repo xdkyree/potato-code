@@ -66,14 +66,14 @@ func main() {
 
 	// Environment variables
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	// Connect to Redis
 	log.Println("Connecting to Redis...")
-	queueClient, err := queue.NewClient(redisURL)
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
@@ -352,7 +352,7 @@ func main() {
 					cleanupStats.SetLatestDropped(url, filterResult.DropReason, filterResult.MatchedKeywords, filterResult.HazmatTerm)
 
 					if !*dryRun {
-						queueClient.AddToSet("set:filtered_out", url)
+						queueClient.AddToSet(queue.SetFilteredOut, url)
 						if *deleteFromDB {
 							// Collect for batch deletion
 							urlsToDeleteMu.Lock()
@@ -499,7 +499,7 @@ func main() {
 		}
 	} else {
 		log.Println("\n✓ Database cleanup and simhash update complete!")
-		log.Printf("Filtered URLs are stored in Redis set: set:filtered_out")
+		log.Printf("Filtered URLs are stored in Redis set: %s", queue.SetFilteredOut)
 		if *deleteFromDB && deletedFromDB > 0 {
 			log.Printf("\n⚠️  IMPORTANT: ClickHouse mutations are asynchronous.")
 			log.Printf("Run these to finalize deletions:")

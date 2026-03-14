@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"os"
-	"strconv"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -16,9 +14,9 @@ func main() {
 	log.Println("=== Screenshot Worker ===")
 
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	tableName := config.GetEnv("CLICKHOUSE_SCREENSHOT_TABLE", "screenshots")
@@ -27,14 +25,14 @@ func main() {
 	torPort := config.GetEnv("TOR_SOCKS_PORT", "9050")
 	userAgent := config.GetEnv("SCREENSHOT_USER_AGENT", "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
 
-	captureTimeout := getEnvDurationSeconds("SCREENSHOT_CAPTURE_TIMEOUT_SECONDS", 90)
-	renderWait := getEnvDurationSeconds("SCREENSHOT_RENDER_WAIT_SECONDS", 2)
-	jpegQ := getEnvInt("SCREENSHOT_JPEG_QUALITY", 80)
-	batchSize := getEnvInt("SCREENSHOT_BATCH_SIZE", 5)
-	backfillLimit := getEnvInt("SCREENSHOT_BACKFILL_LIMIT", 100)
-	backfillInterval := getEnvDurationSeconds("SCREENSHOT_BACKFILL_INTERVAL_SECONDS", 300)
+	captureTimeout := time.Duration(config.GetEnvInt("SCREENSHOT_CAPTURE_TIMEOUT_SECONDS", 90)) * time.Second
+	renderWait := time.Duration(config.GetEnvInt("SCREENSHOT_RENDER_WAIT_SECONDS", 2)) * time.Second
+	jpegQ := config.GetEnvInt("SCREENSHOT_JPEG_QUALITY", 80)
+	batchSize := config.GetEnvInt("SCREENSHOT_BATCH_SIZE", 5)
+	backfillLimit := config.GetEnvInt("SCREENSHOT_BACKFILL_LIMIT", 100)
+	backfillInterval := time.Duration(config.GetEnvInt("SCREENSHOT_BACKFILL_INTERVAL_SECONDS", 300)) * time.Second
 
-	queueClient, err := queue.NewClient(redisURL)
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
@@ -158,7 +156,6 @@ func main() {
 		if job.URL == "" {
 			continue
 		}
-		log.Printf("Capturing screenshot: %s", job.URL)
 
 		alreadyProcessed, err := queueClient.IsInSet(queue.SetScreenshotProcessed, job.URL)
 		if err != nil {
@@ -166,7 +163,6 @@ func main() {
 			continue
 		}
 		if alreadyProcessed {
-			log.Printf("Already screenshotted, skipping: %s", job.URL)
 			_ = queueClient.ClearRetryAttempts(queue.RetryLLMToScreenshot, job.URL)
 			continue
 		}
@@ -175,7 +171,6 @@ func main() {
 		if err != nil {
 			log.Printf("Error checking screenshot table for %s: %v", job.URL, err)
 		} else if hasRow {
-			log.Printf("Screenshot already in DB, marking processed: %s", job.URL)
 			_, _ = queueClient.AddToSet(queue.SetScreenshotProcessed, job.URL)
 			_ = queueClient.ClearRetryAttempts(queue.RetryLLMToScreenshot, job.URL)
 			continue
@@ -238,30 +233,6 @@ func main() {
 			flushBatch()
 		}
 	}
-}
-
-func getEnvInt(key string, def int) int {
-	v := os.Getenv(key)
-	if v == "" {
-		return def
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil {
-		return def
-	}
-	return n
-}
-
-func getEnvDurationSeconds(key string, def int) time.Duration {
-	v := os.Getenv(key)
-	if v == "" {
-		return time.Duration(def) * time.Second
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
-		return time.Duration(def) * time.Second
-	}
-	return time.Duration(n) * time.Second
 }
 
 func fallbackExtractedAt(t time.Time) time.Time {

@@ -211,13 +211,13 @@ func (s *OllamaService) quickClassifyContent(ctx context.Context, content string
 	prompt := fmt.Sprintf(`Classify this dark web page in ONE WORD ONLY from the list below.
 
 Categories:
-- "DIRECTORY" — a page whose primary purpose is listing/indexing links (Hidden Wiki, link lists, search indexes)
-- "LOGIN"     — a login form, registration page, 404 error, or empty placeholder
-- "THREAT"    — any page with illegal/criminal cybersecurity content: malware, ransomware, exploits, hacking-for-hire, DDoS services, botnets, stolen credentials, leaked databases, zero-days
-- "MARKET"    — a dark web marketplace or forum selling/advertising any illegal goods or services: fake documents, counterfeit money, stolen bank cards, drugs, forged IDs, SIM-swapping, money laundering, illegal software, criminal-for-hire services
-- "OTHER"     — clearly unrelated and fully legal content
+- "DIRECTORY" - a page whose primary purpose is listing/indexing links (Hidden Wiki, link lists, search indexes)
+- "LOGIN"     - a login form, registration page, 404 error, or empty placeholder
+- "THREAT"    - any page with illegal/criminal cybersecurity content: malware, ransomware, exploits, hacking-for-hire, DDoS services, botnets, stolen credentials, leaked databases, zero-days
+- "MARKET"    - a dark web marketplace or forum selling/advertising any illegal goods or services: fake documents, counterfeit money, stolen bank cards, drugs, forged IDs, SIM-swapping, money laundering, illegal software, criminal-for-hire services
+- "OTHER"     - clearly unrelated and fully legal content
 
-Important: A page that sells hacking, DDoS attacks, fake documents, bank card fraud, or any other illegal service is MARKET or THREAT — not OTHER.
+Important: A page that sells hacking, DDoS attacks, fake documents, bank card fraud, or any other illegal service is MARKET or THREAT - not OTHER.
 
 Content:
 %s
@@ -672,7 +672,7 @@ If MULTIPLE THREATS found in same chunk, return ARRAY:
 // extractJSON extracts JSON from response that may contain markdown code blocks.
 // Handles both single objects and arrays.
 // When the response contains both a '[' and '{', the one that appears first in the
-// text is preferred — this prevents thinking-trace brackets from masking a JSON object.
+// text is preferred - this prevents thinking-trace brackets from masking a JSON object.
 func extractJSON(text string) string {
 	// Try to find JSON in markdown code blocks first
 	start := strings.Index(text, "```json")

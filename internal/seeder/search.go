@@ -46,17 +46,16 @@ func NewSearcher(client *http.Client, engines []string) *Searcher {
 // URLCallback is called for each unique URL found during search
 type URLCallback func(url string)
 
-// Search performs a search across all engines for a given keyword
-// Calls the callback function immediately for each unique URL found
-func (s *Searcher) Search(keyword string, callback URLCallback) {
+// Search performs a search across all engines for a given keyword.
+// Calls the callback function immediately for each unique URL found and
+// returns total number of unique URLs discovered for the keyword.
+func (s *Searcher) Search(keyword string, callback URLCallback) int {
 	foundURLs := make(map[string]bool)
 	onionRegex := regexp.MustCompile(`https?://[a-z2-7]{16,56}\.onion`)
 
 	for _, engine := range s.engines {
 		// Replace {query} with URL-encoded keyword
 		targetURL := strings.Replace(engine, "{query}", url.QueryEscape(keyword), -1)
-
-		log.Printf("Searching: %s", targetURL)
 
 		req, err := http.NewRequest("GET", targetURL, nil)
 		if err != nil {
@@ -84,17 +83,16 @@ func (s *Searcher) Search(keyword string, callback URLCallback) {
 		}
 
 		matches := onionRegex.FindAllString(string(body), -1)
-		count := 0
 		for _, match := range matches {
 			if !foundURLs[match] {
 				foundURLs[match] = true
-				count++
 				// Call callback immediately for each new URL
 				if callback != nil {
 					callback(match)
 				}
 			}
 		}
-		log.Printf("Found %d unique links on %s", count, targetURL)
 	}
+
+	return len(foundURLs)
 }

@@ -29,7 +29,7 @@ type Monitor struct {
 }
 
 func NewMonitor(redisURL string, torConfig torhttp.ClientConfig, checkInterval time.Duration, enginesFile string) (*Monitor, error) {
-	// Queue client for pushing jobs — also provides the Redis client used for
+	// Queue client for pushing jobs - also provides the Redis client used for
 	// seeder state operations, avoiding a second connection to the same server.
 	qClient, err := queue.NewClient(redisURL)
 	if err != nil {
@@ -86,16 +86,24 @@ func (m *Monitor) runCycle() {
 		return
 	}
 
-	log.Printf("Processing %d keywords: %v", len(keywords), keywords)
+	log.Printf("Processing %d keywords", len(keywords))
+
+	totalFound := 0
+	queuedCount := 0
 
 	for _, keyword := range keywords {
-		log.Printf("Searching for keyword: %s", keyword)
-		m.searcher.Search(keyword, func(url string) {
+		keywordQueued := 0
+		keywordFound := m.searcher.Search(keyword, func(url string) {
 			// Process URL immediately when found
-			m.processURL(url)
+			if m.processURL(url) {
+				keywordQueued++
+			}
 		})
+		totalFound += keywordFound
+		queuedCount += keywordQueued
+		log.Printf("Keyword %q: found=%d queued=%d", keyword, keywordFound, keywordQueued)
 	}
-	log.Println("Search cycle completed.")
+	log.Printf("Search cycle completed. found=%d queued=%d", totalFound, queuedCount)
 
 	// Mark seeder as ready after first successful cycle
 	if err := m.redis.Set(m.ctx, RedisKeyReady, "1", 0).Err(); err != nil {
@@ -105,12 +113,12 @@ func (m *Monitor) runCycle() {
 	}
 }
 
-func (m *Monitor) processURL(u string) {
+func (m *Monitor) processURL(u string) bool {
 	// Check if we should crawl this URL
 	lastCrawledStr, err := m.redis.HGet(m.ctx, RedisKeyLastCrawled, u).Result()
 	if err != nil && err != redis.Nil {
 		log.Printf("Redis error checking %s: %v", u, err)
-		return
+		return false
 	}
 
 	shouldCrawl := false
@@ -125,8 +133,6 @@ func (m *Monitor) processURL(u string) {
 	}
 
 	if shouldCrawl {
-		log.Printf("Queueing %s for crawl", u)
-
 		// Create crawl job
 		job := crawler.CrawlJob{
 			URL:   u,
@@ -135,13 +141,15 @@ func (m *Monitor) processURL(u string) {
 
 		if err := m.queue.Push(queue.QueueURLsToCrawl, job); err != nil {
 			log.Printf("Failed to push %s to queue: %v", u, err)
-			return
+			return false
 		}
 
 		// Update last crawled
 		m.redis.HSet(m.ctx, RedisKeyLastCrawled, u, time.Now().Unix())
+		return true
 	} else {
 		// Log verbose? Might be too noisy.
 		// log.Printf("Skipping %s (recently crawled)", u)
+		return false
 	}
 }

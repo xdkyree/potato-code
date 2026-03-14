@@ -14,7 +14,7 @@ import (
 // silenceUnmarshalErrors is a chromedp error-log function that suppresses
 // "could not unmarshal event" messages caused by Chrome CDP fields that are
 // newer than the cdproto library (e.g. unknown IPAddressSpace / CookiePartitionKey
-// values). These are harmless — chromedp skips the event and continues normally.
+// values). These are harmless - chromedp skips the event and continues normally.
 func silenceUnmarshalErrors(format string, args ...interface{}) {
 	msg := fmt.Sprintf(format, args...)
 	if strings.Contains(msg, "could not unmarshal event") {

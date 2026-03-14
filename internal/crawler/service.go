@@ -283,7 +283,7 @@ func (s *Service) extractLinks(html, baseURL string) []string {
 			continue
 		}
 
-		// Strip URL fragment — fragments are client-side anchors, never stored in DB
+		// Strip URL fragment - fragments are client-side anchors, never stored in DB
 		if idx := strings.IndexByte(absURL, '#'); idx != -1 {
 			absURL = absURL[:idx]
 		}
@@ -350,7 +350,7 @@ func guessType(url string) string {
 }
 
 // isAssetURL returns true if the URL points to a static asset we can skip.
-// NOTE: Script extensions (.php, .asp, .aspx, .jsp) are intentionally NOT filtered —
+// NOTE: Script extensions (.php, .asp, .aspx, .jsp) are intentionally NOT filtered -
 // the majority of dark web forums (e.g. Russian hacker boards) run on PHP engines
 // and serve all content via script URLs. Skipping them would blind the crawler.
 func isAssetURL(u string) bool {

@@ -29,6 +29,7 @@ const (
 	SetExtractQueued       = "set:extract_queued"
 	SetLLMQueued           = "set:llm_queued"
 	SetLLMProcessed        = "set:llm_processed"
+	SetFilteredOut         = "set:filtered_out"
 	SetScreenshotQueued    = "set:screenshot_queued"
 	SetScreenshotProcessed = "set:screenshot_processed"
 )
@@ -67,6 +68,36 @@ func NewClient(redisURL string) (*Client, error) {
 		redis: client,
 		ctx:   ctx,
 	}, nil
+}
+
+// NewClientWithRetry creates a queue client with exponential backoff retry logic.
+func NewClientWithRetry(redisURL string, maxRetries int, initialDelay time.Duration) (*Client, error) {
+	if maxRetries < 1 {
+		maxRetries = 1
+	}
+
+	delay := initialDelay
+	if delay <= 0 {
+		delay = 1 * time.Second
+	}
+
+	var lastErr error
+	for i := 0; i < maxRetries; i++ {
+		client, err := NewClient(redisURL)
+		if err == nil {
+			return client, nil
+		}
+
+		lastErr = err
+		if i < maxRetries-1 {
+			log.Printf("Failed to connect to Redis (attempt %d/%d): %v", i+1, maxRetries, err)
+			log.Printf("Retrying in %v...", delay)
+			time.Sleep(delay)
+			delay *= 2
+		}
+	}
+
+	return nil, fmt.Errorf("failed to connect to Redis after %d attempts: %w", maxRetries, lastErr)
 }
 
 // Close closes the Redis connection

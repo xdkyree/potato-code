@@ -14,6 +14,7 @@ import (
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/hitl"
+	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -28,9 +29,9 @@ type server struct {
 }
 
 func main() {
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	addr := config.GetEnv("HITL_ADDR", ":8090")
@@ -50,9 +51,9 @@ func main() {
 		log.Fatalf("Failed to ensure review table: %v", err)
 	}
 
-	// Redis is optional — stats endpoint degrades gracefully if not configured.
+	// Redis is optional - stats endpoint degrades gracefully if not configured.
 	var redisClient *redis.Client
-	if redisURL := os.Getenv("REDIS_URL"); redisURL != "" {
+	if redisURL := config.GetEnv("REDIS_URL", ""); redisURL != "" {
 		opts, rerr := redis.ParseURL(redisURL)
 		if rerr != nil {
 			log.Printf("WARNING: invalid REDIS_URL, queue stats will be unavailable: %v", rerr)
@@ -145,9 +146,8 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 		counts = &hitl.TableCounts{}
 	}
 
-	// Redis stats — nil-safe helpers
+	// Redis stats
 	type int64Ptr = *int64
-	nullInt := func(n int64) int64Ptr { v := n; return &v }
 
 	queues := map[string]int64Ptr{
 		"urls_to_crawl":     nil,
@@ -174,9 +174,9 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 	if s.redis != nil {
 		// urls_to_crawl, files_to_extract, llm_to_screenshot are regular lists (LLEN)
 		listQueueKeys := map[string]string{
-			"urls_to_crawl":     "queue:urls_to_crawl",
-			"files_to_extract":  "queue:files_to_extract",
-			"llm_to_screenshot": "queue:llm_to_screenshot",
+			"urls_to_crawl":     queue.QueueURLsToCrawl,
+			"files_to_extract":  queue.QueueFilesToExtract,
+			"llm_to_screenshot": queue.QueueLLMToScreenshot,
 		}
 		for k, rk := range listQueueKeys {
 			n, e := s.redis.LLen(ctx, rk).Result()
@@ -186,15 +186,15 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// raw_to_llm is a priority queue (sorted set), use ZCARD
-		if n, e := s.redis.ZCard(ctx, "queue:raw_to_llm").Result(); e == nil {
+		if n, e := s.redis.ZCard(ctx, queue.QueueRawToLLM).Result(); e == nil {
 			v := n
 			queues["raw_to_llm"] = &v
 		}
 		retryKeys := map[string]string{
-			"urls_to_crawl":     "retry:urls_to_crawl",
-			"files_to_extract":  "retry:files_to_extract",
-			"raw_to_llm":        "retry:raw_to_llm",
-			"llm_to_screenshot": "retry:llm_to_screenshot",
+			"urls_to_crawl":     queue.RetryURLsToCrawl,
+			"files_to_extract":  queue.RetryFilesToExtract,
+			"raw_to_llm":        queue.RetryRawToLLM,
+			"llm_to_screenshot": queue.RetryLLMToScreenshot,
 		}
 		for k, rk := range retryKeys {
 			n, e := s.redis.ZCard(ctx, rk).Result()
@@ -204,13 +204,13 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		dedupKeys := map[string]string{
-			"crawled_urls":         "set:crawled_urls",
-			"crawled_content_hash": "set:crawled_content_hash",
-			"extract_queued":       "set:extract_queued",
-			"llm_queued":           "set:llm_queued",
-			"llm_processed":        "set:llm_processed",
-			"screenshot_queued":    "set:screenshot_queued",
-			"screenshot_processed": "set:screenshot_processed",
+			"crawled_urls":         queue.SetCrawledURLs,
+			"crawled_content_hash": queue.SetCrawledContentHash,
+			"extract_queued":       queue.SetExtractQueued,
+			"llm_queued":           queue.SetLLMQueued,
+			"llm_processed":        queue.SetLLMProcessed,
+			"screenshot_queued":    queue.SetScreenshotQueued,
+			"screenshot_processed": queue.SetScreenshotProcessed,
 		}
 		for k, rk := range dedupKeys {
 			n, e := s.redis.SCard(ctx, rk).Result()
@@ -219,7 +219,6 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 				dedup[k] = &v
 			}
 		}
-		_ = nullInt
 	}
 
 	w.Header().Set("Content-Type", "application/json")

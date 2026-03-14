@@ -5,11 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/contenthash"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
 )
@@ -33,9 +33,9 @@ func main() {
 	flag.Parse()
 
 	// Environment variables
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	// Connect to ClickHouse

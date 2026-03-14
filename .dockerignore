@@ -32,8 +32,7 @@ populate-hashes
 !hazmat_terms.txt
 
 # Runtime config not needed in Go build containers
-clickhouse-config/
-run-*.sh
+helpers/scripts/*.sh
 
 # Environment files with secrets
 .env

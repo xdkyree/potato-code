@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"os"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -12,6 +11,7 @@ import (
 	"github.com/kyree/darkweb-intel-pipeline/internal/llmparser"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
+	"github.com/kyree/darkweb-intel-pipeline/internal/seeder"
 )
 
 func main() {
@@ -21,16 +21,16 @@ func main() {
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
 	ollamaURL := config.GetEnv("OLLAMA_URL", "http://localhost:11434")
 	model := config.GetEnv("OLLAMA_MODEL", "llama3.2:3b")
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 	tableName := config.GetEnv("CLICKHOUSE_LLM_TABLE", "llm_extracted")
 	rawTableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 	screenshotTableName := config.GetEnv("CLICKHOUSE_SCREENSHOT_TABLE", "screenshots")
 
 	// Connect to Redis
-	queueClient, err := queue.NewClient(redisURL)
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
@@ -58,7 +58,7 @@ func main() {
 
 		if i < maxHealthRetries-1 {
 			log.Printf("⚠ Ollama health check failed (attempt %d/%d): %v", i+1, maxHealthRetries, healthCheckErr)
-			log.Printf("  Retrying in %v... (Ollama at %s — check it is running and reachable)", healthCheckDelay, ollamaURL)
+			log.Printf("  Retrying in %v... (Ollama at %s - check it is running and reachable)", healthCheckDelay, ollamaURL)
 			time.Sleep(healthCheckDelay)
 		} else {
 			log.Fatalf("❌ Ollama is not accessible after %d attempts: %v\nPlease ensure:\n  1. Ollama is running (ollama serve)\n  2. OLLAMA_URL is set correctly (currently: %s)\n  3. The host and port are reachable from this container", maxHealthRetries, healthCheckErr, ollamaURL)
@@ -87,7 +87,7 @@ func main() {
 	defer rawStore.Close()
 
 	// Fetch seeder keywords from Redis for LLM analysis
-	seederKeywords, err := queueClient.GetRedisClient().SMembers(ctx, "seeder:keywords").Result()
+	seederKeywords, err := queueClient.GetRedisClient().SMembers(ctx, seeder.RedisKeyKeywords).Result()
 	if err != nil {
 		log.Printf("Warning: Failed to fetch seeder keywords: %v (continuing without keywords)", err)
 		seederKeywords = []string{}
@@ -125,8 +125,8 @@ func main() {
 	log.Println("Worker ready. Waiting for URLs to process...")
 
 	processedCount := 0
-	batchSize := 10
-	batchTimeout := 30 * time.Second
+	batchSize := config.GetEnvInt("LLMPARSER_BATCH_SIZE", 10)
+	batchTimeout := config.GetEnvDuration("LLMPARSER_BATCH_TIMEOUT", 30*time.Second)
 	var batch []llmparser.LLMExtracted
 	lastBatchTime := time.Now()
 
@@ -192,8 +192,6 @@ func main() {
 			continue
 		}
 
-		log.Printf("Processing: %s", job.URL)
-
 		// Check if already processed
 		alreadyProcessed, err := queueClient.IsInSet(queue.SetLLMProcessed, job.URL)
 		if err != nil {
@@ -201,7 +199,6 @@ func main() {
 			continue
 		}
 		if alreadyProcessed {
-			log.Printf("  Already processed, skipping")
 			continue
 		}
 
@@ -225,9 +222,9 @@ func main() {
 		if content == "" {
 			// Check whether this URL was actively deleted by cleanup (set:filtered_out)
 			// vs simply not yet crawled. Deleted URLs should be dropped immediately.
-			filtered, _ := queueClient.IsInSet("set:filtered_out", job.URL)
+			filtered, _ := queueClient.IsInSet(queue.SetFilteredOut, job.URL)
 			if filtered {
-				log.Printf("  Dropping %s: deleted by cleanup (set:filtered_out)", job.URL)
+				log.Printf("  Dropping %s: deleted by cleanup (%s)", job.URL, queue.SetFilteredOut)
 				queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 				continue
 			}
@@ -246,16 +243,13 @@ func main() {
 		}
 
 		// Apply filtering pipeline before expensive LLM processing
-		log.Printf("  → Running filter pipeline...")
 		filterResult := filterService.Evaluate(ctx, content)
 		if !filterResult.ShouldProcess {
-			log.Printf("  ✗ Content filtered: %s", filterResult.DropReason)
 			// Mark as processed to avoid reprocessing
 			queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
 			queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
 			continue
 		}
-		log.Printf("  ✓ Filter passed - proceeding to LLM analysis")
 
 		// Parse with LLM (no timeout here - individual chunks have their own timeouts)
 		allKeywords := append(criticalKeywords, seederKeywords...)
@@ -294,11 +288,7 @@ func main() {
 			continue
 		}
 
-		log.Printf("  ✓ Extracted %d records from document:", len(results))
-		for i, result := range results {
-			log.Printf("    [%d/%d] type=%s, threat=%s, confidence=%d%%", i+1, len(results), result.ItemType, result.ThreatLevel, result.Confidence)
-			log.Printf("           Vendor=%s, Price=%s, Title=%s", result.Vendor, result.Price, result.Title)
-		}
+		log.Printf("  ✓ Extracted %d records from document", len(results))
 
 		// Add all results to batch (separate row for each chunk extraction)
 		batch = append(batch, results...)

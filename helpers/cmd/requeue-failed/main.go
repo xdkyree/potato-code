@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"time"
 
@@ -29,9 +28,9 @@ func main() {
 
 	// Environment variables
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
-	clickhouseDSN := os.Getenv("CLICKHOUSE_DSN")
-	if clickhouseDSN == "" {
-		log.Fatal("CLICKHOUSE_DSN environment variable is required")
+	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
+	if err != nil {
+		log.Fatal(err)
 	}
 	llmTable := config.GetEnv("CLICKHOUSE_LLM_TABLE", "llm_extracted")
 	hardIOCsTable := config.GetEnv("CLICKHOUSE_HARD_IOCS_TABLE", "hard_iocs")
@@ -40,7 +39,7 @@ func main() {
 
 	// Connect to Redis
 	log.Println("Connecting to Redis...")
-	queueClient, err := queue.NewClient(redisURL)
+	queueClient, err := queue.NewClientWithRetry(redisURL, 10, 2*time.Second)
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
@@ -88,15 +87,15 @@ func main() {
 	}
 
 	// Step 1: Get all URLs that were queued for LLM processing
-	log.Println("\nStep 1: Fetching URLs from set:llm_queued...")
-	llmQueued, err := redisClient.SMembers(ctx, "set:llm_queued").Result()
+	log.Printf("\nStep 1: Fetching URLs from %s...", queue.SetLLMQueued)
+	llmQueued, err := redisClient.SMembers(ctx, queue.SetLLMQueued).Result()
 	if err != nil {
-		log.Fatalf("Failed to fetch set:llm_queued: %v", err)
+		log.Fatalf("Failed to fetch %s: %v", queue.SetLLMQueued, err)
 	}
-	log.Printf("  Found %d URLs in set:llm_queued", len(llmQueued))
+	log.Printf("  Found %d URLs in %s", len(llmQueued), queue.SetLLMQueued)
 
 	if len(llmQueued) == 0 {
-		log.Println("\n✓ No URLs in set:llm_queued - nothing to requeue")
+		log.Printf("\n✓ No URLs in %s - nothing to requeue", queue.SetLLMQueued)
 		return
 	}
 
@@ -123,19 +122,19 @@ func main() {
 
 	// Step 3: Get URLs that were explicitly processed/rejected (in set:llm_processed)
 	log.Println("\nStep 3: Fetching explicitly processed/rejected URLs...")
-	processedURLs, err := redisClient.SMembers(ctx, "set:llm_processed").Result()
+	processedURLs, err := redisClient.SMembers(ctx, queue.SetLLMProcessed).Result()
 	if err != nil {
-		log.Fatalf("Failed to fetch set:llm_processed: %v", err)
+		log.Fatalf("Failed to fetch %s: %v", queue.SetLLMProcessed, err)
 	}
 	processedSet := make(map[string]bool)
 	for _, url := range processedURLs {
 		processedSet[url] = true
 	}
-	log.Printf("  Found %d URLs in set:llm_processed", len(processedURLs))
+	log.Printf("  Found %d URLs in %s", len(processedURLs), queue.SetLLMProcessed)
 
 	// Step 4: Get threat scores from hard_iocs table for priority ordering
 	log.Println("\nStep 4: Fetching threat scores from hard_iocs...")
-	
+
 	// Build safe SQL with proper escaping
 	urlList := make([]string, len(llmQueued))
 	for i, url := range llmQueued {
@@ -206,7 +205,7 @@ func main() {
 	// Step 6: Preview or requeue
 	if *dryRun {
 		log.Println("\n=== DRY RUN - Analyzing URLs ===")
-		
+
 		if !*applyFilters {
 			// Simple preview without filtering
 			displayCount := 20
@@ -230,15 +229,15 @@ func main() {
 			willRequeue := 0
 			willFilter := 0
 			rawTableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
-			
+
 			sampleSize := 50
 			if len(toRequeue) < sampleSize {
 				sampleSize = len(toRequeue)
 			}
-			
+
 			for i := 0; i < sampleSize; i++ {
 				url := toRequeue[i]
-				
+
 				// Fetch and filter
 				content, err := store.GetByURL(ctx, rawTableName, url)
 				if err != nil || content == "" {
@@ -246,7 +245,7 @@ func main() {
 					log.Printf("  [%d] SKIP (no content): %s", i+1, url)
 					continue
 				}
-				
+
 				filterResult := filterService.Evaluate(ctx, content)
 				if !filterResult.ShouldProcess {
 					willFilter++
@@ -256,7 +255,7 @@ func main() {
 					log.Printf("  [%d] OK: %s", i+1, url)
 				}
 			}
-			
+
 			log.Printf("\n  Sample results (first %d URLs):", sampleSize)
 			log.Printf("    - Would requeue: %d", willRequeue)
 			log.Printf("    - Would filter: %d", willFilter)
@@ -264,7 +263,7 @@ func main() {
 				log.Printf("    - Not checked: %d", len(toRequeue)-sampleSize)
 			}
 		}
-		
+
 		log.Println("\nRun without --dry-run to actually process these URLs")
 		return
 	}
@@ -303,14 +302,14 @@ func main() {
 				if (i+1)%100 == 0 || (i < 100 && filtered < 20) {
 					log.Printf("  [%d/%d] Filtered %s: %s", i+1, len(toRequeue), url, filterResult.DropReason)
 				}
-				// Remove from set:llm_queued since it should not have been queued
-				redisClient.SRem(ctx, "set:llm_queued", url)
+				// Remove from llm queued set since it should not have been queued
+				redisClient.SRem(ctx, queue.SetLLMQueued, url)
 				continue
 			}
 		}
 
 		// Use PushWithPriority which prevents duplicate entries
-		_, err := queueClient.PushWithPriority(queue.QueueRawToLLM, "set:llm_queued", struct {
+		_, err := queueClient.PushWithPriority(queue.QueueRawToLLM, queue.SetLLMQueued, struct {
 			URL string `json:"url"`
 		}{URL: url}, url, score)
 

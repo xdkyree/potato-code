@@ -141,7 +141,7 @@ func (s *ClickHouseStore) QueryRow(ctx context.Context, query string, args ...in
 
 // GetByURL fetches the markdown body (with HTML fallback) for a specific URL from the raw table
 func (s *ClickHouseStore) GetByURL(ctx context.Context, tableName, url string) (string, error) {
-	// Strip URL fragment — fragments are client-side anchors and are never stored in the DB
+	// Strip URL fragment - fragments are client-side anchors and are never stored in the DB
 	if idx := strings.IndexByte(url, '#'); idx != -1 {
 		url = url[:idx]
 	}

@@ -9,16 +9,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
 
 # Load environment variables from .env file if not already set
 if [ -f .env ]; then
     echo "Loading environment from .env file..."
     # Only export if not already set
-    if [ -z "$CLICKHOUSE_DSN" ]; then
+    if [ -z "${CLICKHOUSE_DSN:-}" ]; then
         export CLICKHOUSE_DSN=$(grep '^CLICKHOUSE_DSN=' .env | cut -d'=' -f2-)
     fi
-    if [ -z "$REDIS_URL" ]; then
+    if [ -z "${REDIS_URL:-}" ]; then
         export REDIS_URL=$(grep '^REDIS_URL=' .env | cut -d'=' -f2- || echo "redis://localhost:6379")
     fi
 else
@@ -28,7 +29,7 @@ fi
 
 # Compile the utility
 echo "Building requeue-failed utility..."
-go build -o requeue-failed ./cmd/requeue-failed
+go build -o requeue-failed ./helpers/cmd/requeue-failed
 
 # Run with arguments
 ./requeue-failed "$@"

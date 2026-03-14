@@ -30,7 +30,6 @@ stix_*.json
 # Config with secrets
 .env
 config.local.yaml
-clickhouse-config
 .venv/
 
 # Python

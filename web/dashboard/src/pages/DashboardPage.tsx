@@ -283,7 +283,7 @@ export default function DashboardPage({ onNavigateToHitl }: Props) {
                     <Skeleton className="h-6 w-14" />
                   ) : (
                     <div className="text-lg font-mono font-semibold tabular-nums text-foreground">
-                      {n === null ? '—' : fmtNum(n)}
+                      {n === null ? '-' : fmtNum(n)}
                     </div>
                   )}
                 </CardContent>

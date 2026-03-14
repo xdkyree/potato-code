@@ -61,6 +61,12 @@ func (s *Service) CaptureFullPage(parent context.Context, targetURL string) (Res
 	ctx, cancel := context.WithTimeout(parent, s.timeout)
 	defer cancel()
 
+	// Parse origin so we can mark it as secure, which is required for
+	// crypto.subtle to be available on plain-HTTP .onion pages (Chromium does
+	// not treat http://*.onion as secure by default, unlike Firefox).
+	parsedURL, _ := url.Parse(targetURL)
+	origin := parsedURL.Scheme + "://" + parsedURL.Host
+
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.Flag("headless", true),
 		chromedp.Flag("no-sandbox", true),
@@ -68,6 +74,7 @@ func (s *Service) CaptureFullPage(parent context.Context, targetURL string) (Res
 		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.Flag("disable-setuid-sandbox", true),
 		chromedp.Flag("hide-scrollbars", true),
+		chromedp.Flag("unsafely-treat-insecure-origin-as-secure", origin),
 		chromedp.UserAgent(s.userAgent),
 	)
 	if s.proxyAddr != "" {

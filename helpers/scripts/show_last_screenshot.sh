@@ -1,7 +1,12 @@
 set -euo pipefail
 rm -f last_screenshot.jpg
 
-DSN="clickhouse://maciej:uXWCeVqa8w26009221112@rhodos.ewi.tudelft.nl:9000?database=maciej"
+DSN="${CLICKHOUSE_DSN:-}"
+if [ -z "$DSN" ]; then
+  echo "CLICKHOUSE_DSN is required"
+  exit 1
+fi
+
 CH_USER="$(printf '%s' "$DSN" | sed -E 's#^clickhouse://([^:]+):.*#\1#')"
 CH_PASS="$(printf '%s' "$DSN" | sed -E 's#^clickhouse://[^:]+:([^@]+)@.*#\1#')"
 CH_HOST="$(printf '%s' "$DSN" | sed -E 's#^clickhouse://[^@]+@([^:/?]+).*#\1#')"

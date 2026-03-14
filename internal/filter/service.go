@@ -16,7 +16,7 @@ type FilterService struct {
 	redisClient    RedisClient
 	skipDedup      bool // Skip deduplication stage (useful for cleanup operations)
 
-	// Atomic counters — safe to read concurrently without a mutex
+	// Atomic counters - safe to read concurrently without a mutex
 	processed      atomic.Int64
 	droppedKeyword atomic.Int64
 	droppedHazmat  atomic.Int64
@@ -49,7 +49,7 @@ func NewFilterService(redisClient RedisClient, config Config, fileLoader FileLoa
 		} else {
 			dynamicKeywords = keywords
 			if len(dynamicKeywords) == 0 {
-				log.Printf("⚠ Warning: Dynamic keywords key %q is empty — filter dynamic slot inactive. Set FILTER_DYNAMIC_KEYWORDS_KEY or SADD keywords to it.", config.DynamicKeywordsKey)
+				log.Printf("⚠ Warning: Dynamic keywords key %q is empty - filter dynamic slot inactive. Set FILTER_DYNAMIC_KEYWORDS_KEY or SADD keywords to it.", config.DynamicKeywordsKey)
 			} else {
 				log.Printf("✓ Loaded %d dynamic keywords from Redis", len(dynamicKeywords))
 			}

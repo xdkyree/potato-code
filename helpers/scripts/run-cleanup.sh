@@ -5,6 +5,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
+
 echo "==================================================================="
 echo "  Database Cleanup & Simhash Update Tool"
 echo "==================================================================="
@@ -49,7 +53,8 @@ fi
 
 # Build the cleanup tool
 echo "📦 Building cleanup tool..."
-go build -o bin/cleanup ./cmd/cleanup
+mkdir -p bin
+go build -o bin/cleanup ./helpers/cmd/cleanup
 echo "✓ Build complete"
 echo ""
 

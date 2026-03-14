@@ -5,6 +5,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
+
 echo "==================================================================="
 echo "  Content Hash Population Tool"
 echo "==================================================================="
@@ -47,7 +51,8 @@ fi
 
 # Build the tool
 echo "📦 Building populate-hashes tool..."
-go build -o bin/populate-hashes ./cmd/populate-hashes
+mkdir -p bin
+go build -o bin/populate-hashes ./helpers/cmd/populate-hashes
 echo "✓ Build complete"
 echo ""
 

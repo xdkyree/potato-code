@@ -6,6 +6,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
+
 echo "==================================================================="
 echo "  Telegram IOC Cleanup Migration"
 echo "==================================================================="
@@ -39,7 +43,7 @@ if [ -z "$CLICKHOUSE_DSN" ]; then
 fi
 
 echo "Building migration tool..."
-go build -o /tmp/clean-telegram-iocs ./cmd/clean-telegram-iocs/
+go build -o /tmp/clean-telegram-iocs ./helpers/cmd/clean-telegram-iocs/
 echo "✓ Build complete"
 echo ""
 
