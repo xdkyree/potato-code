@@ -172,6 +172,28 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 	}
 }
 
+// EvaluateURL performs a lightweight hazmat-only check on URL text.
+// This is intended as a fast pre-filter before fetching content.
+func (f *FilterService) EvaluateURL(url string) FilterResult {
+	hasHazmat, hazmatTerm := f.hazmatFilter.ContainsHazmatTermInURL(url)
+	if hasHazmat {
+		f.droppedHazmat.Add(1)
+		return FilterResult{
+			ShouldProcess:   false,
+			DropReason:      fmt.Sprintf("url contains hazmat term: %s", hazmatTerm),
+			MatchedKeywords: nil,
+			HazmatTerm:      hazmatTerm,
+		}
+	}
+
+	return FilterResult{
+		ShouldProcess:   true,
+		DropReason:      "",
+		MatchedKeywords: nil,
+		HazmatTerm:      "",
+	}
+}
+
 // SetSkipDedup enables or disables the deduplication stage.
 // Useful for cleanup operations where deduplication is not needed.
 func (f *FilterService) SetSkipDedup(skip bool) {

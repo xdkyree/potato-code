@@ -229,7 +229,7 @@ export default function HitlPage({ onBack }: Props) {
   function setZoomSafe(n: number) { setZoom(Math.max(0.2, Math.min(4, n))); }
 
   async function submitReview() {
-    if (!selected || !analyst.trim()) return;
+    if (!selected) return;
     setSaving(true);
     setError('');
     try {

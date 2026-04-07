@@ -53,22 +53,12 @@ func main() {
 
 	// Redis is optional - stats endpoint degrades gracefully if not configured.
 	var redisClient *redis.Client
-	if redisURL := config.GetEnv("REDIS_URL", ""); redisURL != "" {
-		opts, rerr := redis.ParseURL(redisURL)
-		if rerr != nil {
-			log.Printf("WARNING: invalid REDIS_URL, queue stats will be unavailable: %v", rerr)
-		} else {
-			redisClient = redis.NewClient(opts)
-			if perr := redisClient.Ping(context.Background()).Err(); perr != nil {
-				log.Printf("WARNING: Redis ping failed, queue stats will be unavailable: %v", perr)
-				redisClient = nil
-			} else {
-				log.Printf("Connected to Redis for queue stats")
-				defer redisClient.Close()
-			}
-		}
+	if client, usedURL := connectRedisForStats(); client != nil {
+		redisClient = client
+		log.Printf("Connected to Redis for queue stats (%s)", usedURL)
+		defer redisClient.Close()
 	} else {
-		log.Printf("REDIS_URL not set; queue stats will be unavailable")
+		log.Printf("WARNING: Redis unavailable; queue stats will be unavailable")
 	}
 
 	s := &server{
@@ -93,6 +83,55 @@ func main() {
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+func connectRedisForStats() (*redis.Client, string) {
+	candidates := []string{}
+
+	if redisURL := strings.TrimSpace(os.Getenv("REDIS_URL")); redisURL != "" {
+		candidates = append(candidates, redisURL)
+		// Common misconfiguration in containers: REDIS_URL=redis://localhost:6379.
+		if strings.Contains(redisURL, "localhost") || strings.Contains(redisURL, "127.0.0.1") {
+			candidates = append(candidates, "redis://redis:6379")
+		}
+	} else {
+		candidates = append(candidates,
+			"redis://redis:6379",
+			"redis://localhost:6379",
+		)
+	}
+
+	for _, redisURL := range dedupStrings(candidates) {
+		opts, err := redis.ParseURL(redisURL)
+		if err != nil {
+			log.Printf("WARNING: invalid Redis URL %q: %v", redisURL, err)
+			continue
+		}
+
+		client := redis.NewClient(opts)
+		if err := client.Ping(context.Background()).Err(); err != nil {
+			log.Printf("WARNING: Redis ping failed for %s: %v", redisURL, err)
+			_ = client.Close()
+			continue
+		}
+
+		return client, redisURL
+	}
+
+	return nil, ""
+}
+
+func dedupStrings(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
 }
 
 func parseCSVSet(raw string) map[string]struct{} {
@@ -336,12 +375,18 @@ func (s *server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	requested := filepath.Join(s.staticDir, filepath.Clean(r.URL.Path))
+	// URL paths are absolute (start with '/'). Trim the leading slash so Join keeps staticDir.
+	cleanURLPath := filepath.Clean("/" + r.URL.Path)
+	requested := filepath.Join(s.staticDir, strings.TrimPrefix(cleanURLPath, "/"))
 	if strings.HasSuffix(r.URL.Path, "/") {
 		requested = filepath.Join(s.staticDir, "index.html")
 	}
 
 	if st, err := os.Stat(requested); err == nil && !st.IsDir() {
+		if strings.HasSuffix(requested, ".html") {
+			// Keep entry HTML fresh so clients discover the latest hashed JS/CSS assets.
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		http.ServeFile(w, r, requested)
 		return
 	}
@@ -351,6 +396,7 @@ func (s *server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "index.html missing", http.StatusServiceUnavailable)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, indexPath)
 }
 

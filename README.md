@@ -15,9 +15,9 @@ Data backbone:
 | Component | Entry Point | Main Decision Logic | Impact |
 |---|---|---|---|
 | Seeder | cmd/seeder/main.go | Uses keyword-driven engine search (`seeder:keywords`) and sets `seeder:ready` only after first successful cycle | Controls whether crawling can start; empty keywords can stall full pipeline |
-| Crawler | cmd/crawler/main.go | Dedups URL + content hash, detects access-queue pages and uses headless solver fallback | Reduces redundant crawl load and improves success on protected pages |
+| Crawler | cmd/crawler/main.go | URL hazmat pre-drop (queued + discovered links), raw-HTML hazmat precheck before markdown conversion, semantic SimHash dedup before DB save + exact content-hash dedup, access-queue solver fallback | Cuts fetch/conversion waste on unsafe pages, reduces redundant crawl load, improves protected-page success |
 | Extractor | cmd/extractor/main.go | Regex IOC extraction + weighted threat scoring; queues only score >= 50 to LLM | Keeps LLM queue focused on high-value content |
-| LLM Parser | cmd/llmparser/main.go | 3-stage filter (keywords, hazmat, dedup) before LLM; chunked extraction and retry routing | Cuts token cost/noise and improves intelligence quality |
+| LLM Parser | cmd/llmparser/main.go | URL hazmat pre-drop before DB fetch, then 3-stage content filter (keywords, hazmat, dedup) before LLM; chunked extraction and retry routing | Cuts DB/LLM cost, reduces noise, improves intelligence quality |
 | Screenshot Worker | cmd/screenshot/main.go | Captures only post-LLM URLs; periodic backfill for missed captures | Ensures visual evidence for reviewed items |
 | Dashboard API + UI | cmd/dashboard/main.go + web/dashboard | Exposes stats/review endpoints and static HITL frontend | Human verification loop and operational observability |
 | Cleanup Tool | helpers/cmd/cleanup/main.go | Re-applies filter logic in bulk, optional DB deletion | Data hygiene, dedup reset, post-hoc cleanup |
@@ -68,6 +68,7 @@ Values below are code defaults unless marked "required".
 | CRITICAL_KEYWORDS_FILE | `data/critical-keywords.txt` | Allow-list source for relevance gate |
 | FILTER_DYNAMIC_KEYWORDS_KEY | `seeder:keywords` | Dynamic keyword set loaded from Redis |
 | FILTER_SIMHASH_TTL | `7d` | Dedup memory horizon for near-duplicate suppression |
+| CRAWLER_SIMHASH_SET_KEY | `crawler:simhash` | Redis sorted-set key used by crawler semantic dedupe before ClickHouse insert |
 
 ### Screenshot behavior
 | Parameter | Value | Impact |
@@ -120,10 +121,14 @@ Values below are code defaults unless marked "required".
 |---|---|---|---|
 | Seed gating | Crawler waits for `seeder:ready` | Prevents crawl startup with empty target supply | Safer boot order, but can dead-wait if keywords missing |
 | URL dedup | `set:crawled_urls` check before fetch | Avoid recrawling same URL repeatedly | Saves Tor bandwidth and queue time |
-| Content dedup | SimHash + `set:crawled_content_hash` | Suppress mirrors/nearly identical pages early | Lower storage and downstream workload |
+| URL hazmat prefilter (crawler) | `ContainsHazmatTermInURL` on dequeued URLs and discovered links | Reject obvious unsafe URLs before fetch/requeue | Lower network load, faster queue turnover |
+| Content hazmat precheck (crawler) | Raw HTML hazmat check before markdown conversion | Avoid conversion and downstream work on obvious unsafe pages | Lower CPU usage and latency for rejected pages |
+| Content dedup (crawler semantic) | SimHash Hamming-distance check before DB insert using `CRAWLER_SIMHASH_SET_KEY` | Suppress near-duplicate pages before raw storage | Lower ClickHouse storage and downstream workload |
+| Content dedup (crawler exact) | `set:crawled_content_hash` exact hash check | Block exact duplicate content payloads | Additional protection against repeated inserts |
 | Anti-bot fallback | Browser solver on queue/protection pages | Handles JS/cookie challenge pages | Raises capture rate on guarded onion sites |
 | IOC extraction | Regex hard indicators from markdown | Fast deterministic signal extraction | Produces structured evidence for scoring |
 | Threat prioritization | Score threshold `>= 50` for LLM queue | Keep expensive LLM stage focused | Better cost/performance and queue quality |
+| URL hazmat prefilter (LLM) | `EvaluateURL` before ClickHouse `GetByURL` | Drop obvious unsafe URLs before DB/content processing | Lower DB reads and LLM-stage pressure |
 | LLM prefilter stage 1 | Keyword allow-list gate | Drop irrelevant text without token spend | Major token/latency reduction |
 | LLM prefilter stage 2 | Hazmat block-list gate | Exclude undesired content classes | Cleaner intelligence output |
 | LLM prefilter stage 3 | SimHash near-dup check | Prevent repeated semantic analysis | Further cost and noise reduction |
@@ -136,7 +141,7 @@ Values below are code defaults unless marked "required".
 Redis keys are defined centrally in internal/queue/queue.go:
 - Main queues: `queue:urls_to_crawl`, `queue:files_to_extract`, `queue:raw_to_llm` (priority), `queue:llm_to_screenshot`
 - Retry queues: `retry:urls_to_crawl`, `retry:files_to_extract`, `retry:raw_to_llm`, `retry:llm_to_screenshot`
-- Sets: `set:crawled_urls`, `set:crawled_content_hash`, `set:extract_queued`, `set:llm_queued`, `set:llm_processed`, `set:screenshot_queued`, `set:screenshot_processed`
+- Sets: `set:crawled_urls`, `set:crawled_content_hash`, `set:extract_queued`, `set:llm_queued`, `set:llm_processed`, `set:filtered_out`, `set:screenshot_queued`, `set:screenshot_processed`
 
 Primary ClickHouse tables are ensured at service startup via `EnsureTable` logic:
 - `raw`, `hard_iocs`, `llm_extracted`, `screenshots`, `hitl_reviews`
@@ -155,6 +160,11 @@ Frontend in web/dashboard:
 
 ## Known operational risks (current)
 - helpers/scripts/show_last_screenshot.sh requires CLICKHOUSE_DSN from environment; avoid exporting credentials in shell history/process tables.
+- Dockerized workers run compiled binaries from images. `docker compose restart` does not apply source changes; use `docker compose up -d --build <service>` after code updates.
+
+## Hazmat log markers
+- `HAZMAT-URL`: URL-level prefilter drop (before crawl fetch).
+- `HAZMAT-CONTENT`: Post-fetch content-level drop (raw HTML precheck and/or markdown content check).
 
 ## Full file index
 Detailed file-level table is in FILE_TABLE.md.

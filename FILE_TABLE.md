@@ -34,9 +34,9 @@ Current file-level inventory of the repository.
 | File | Role | Key Parameters / Interfaces |
 |---|---|---|
 | cmd/seeder/main.go | Seeder worker entrypoint | REDIS_URL, TOR_SOCKS_HOST, TOR_SOCKS_PORT, SEEDER_INTERVAL, SEEDER_ENGINES_FILE |
-| cmd/crawler/main.go | Crawler worker entrypoint | REDIS_URL, TOR_*, CLICKHOUSE_DSN, CLICKHOUSE_RAW_TABLE, WAIT_FOR_SEEDER |
+| cmd/crawler/main.go | Crawler worker entrypoint | REDIS_URL, TOR_*, CLICKHOUSE_DSN, CLICKHOUSE_RAW_TABLE, WAIT_FOR_SEEDER; URL hazmat pre-drop, raw-HTML hazmat precheck, content-hash dedup |
 | cmd/extractor/main.go | IOC extractor worker entrypoint | REDIS_URL, CLICKHOUSE_DSN, CLICKHOUSE_RAW_TABLE, CLICKHOUSE_IOC_TABLE |
-| cmd/llmparser/main.go | LLM parser worker entrypoint | REDIS_URL, OLLAMA_URL, OLLAMA_MODEL, CLICKHOUSE_*_TABLE |
+| cmd/llmparser/main.go | LLM parser worker entrypoint | REDIS_URL, OLLAMA_URL, OLLAMA_MODEL, CLICKHOUSE_*_TABLE; URL hazmat pre-drop before ClickHouse fetch |
 | cmd/screenshot/main.go | Screenshot worker entrypoint | REDIS_URL, CLICKHOUSE_DSN, SCREENSHOT_* params, TOR_* |
 | cmd/dashboard/main.go | HITL API + static server entrypoint | CLICKHOUSE_DSN, HITL_ADDR, HITL_STATIC_DIR, HITL_ALLOWED_ORIGINS, REDIS_URL |
 
@@ -76,10 +76,10 @@ Current file-level inventory of the repository.
 | internal/filter/types.go | Contracts | FilterResult, RedisClient, FileLoader |
 | internal/filter/file_loader.go | File IO abstraction | OS and mock loaders |
 | internal/filter/keywords.go | Keyword allow-list gate | Aho-Corasick matching |
-| internal/filter/hazmat.go | Hazmat block gate | Word-boundary matching from terms file |
+| internal/filter/hazmat.go | Hazmat block gate | Word-boundary matching + URL normalization/compact matching + URL-specific needles/short-token indicators |
 | internal/filter/dedup.go | Near-dup gate | SimHash + TTL-backed dedup check |
 | internal/filter/redis_adapter.go | Redis bridge | Dynamic keywords + simhash storage operations |
-| internal/filter/service.go | Filter orchestration | Stage order and drop reasons |
+| internal/filter/service.go | Filter orchestration | Stage order/drop reasons + lightweight `EvaluateURL` hazmat precheck |
 
 ## internal/hitl
 | File | Role | Key Parameters / Interfaces |

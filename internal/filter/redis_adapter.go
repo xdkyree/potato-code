@@ -15,13 +15,25 @@ const (
 
 // RedisAdapter implements the RedisClient interface using go-redis.
 type RedisAdapter struct {
-	client *redis.Client
+	client        *redis.Client
+	simhashSetKey string
 }
 
 // NewRedisAdapter creates a new Redis adapter wrapping a go-redis client.
 func NewRedisAdapter(client *redis.Client) *RedisAdapter {
+	return NewRedisAdapterWithSimhashKey(client, SimhashSetKey)
+}
+
+// NewRedisAdapterWithSimhashKey creates a new Redis adapter with a custom simhash key.
+// This allows multiple pipeline stages to keep independent semantic dedup stores.
+func NewRedisAdapterWithSimhashKey(client *redis.Client, simhashSetKey string) *RedisAdapter {
+	if simhashSetKey == "" {
+		simhashSetKey = SimhashSetKey
+	}
+
 	return &RedisAdapter{
-		client: client,
+		client:        client,
+		simhashSetKey: simhashSetKey,
 	}
 }
 
@@ -45,7 +57,7 @@ func (r *RedisAdapter) CheckSimhashDuplicate(ctx context.Context, hash uint64, m
 
 	// Get all existing hashes (this works for moderate datasets)
 	// In production with millions of hashes, consider using a more scalable approach
-	allHashes, err := r.client.ZRange(ctx, SimhashSetKey, 0, -1).Result()
+	allHashes, err := r.client.ZRange(ctx, r.simhashSetKey, 0, -1).Result()
 	if err == redis.Nil {
 		return false, nil // No hashes stored yet
 	}
@@ -76,7 +88,7 @@ func (r *RedisAdapter) AddSimhash(ctx context.Context, hash uint64, ttl time.Dur
 	hashStr := fmt.Sprintf("%d", hash)
 
 	// Add to sorted set
-	if err := r.client.ZAdd(ctx, SimhashSetKey, redis.Z{
+	if err := r.client.ZAdd(ctx, r.simhashSetKey, redis.Z{
 		Score:  float64(hash),
 		Member: hashStr,
 	}).Err(); err != nil {
@@ -85,7 +97,7 @@ func (r *RedisAdapter) AddSimhash(ctx context.Context, hash uint64, ttl time.Dur
 
 	// Set TTL on the entire sorted set (this affects all members)
 	// Note: For per-member TTLs, consider using individual keys or Redis Streams
-	if err := r.client.Expire(ctx, SimhashSetKey, ttl).Err(); err != nil {
+	if err := r.client.Expire(ctx, r.simhashSetKey, ttl).Err(); err != nil {
 		return fmt.Errorf("failed to set TTL on simhash set: %w", err)
 	}
 

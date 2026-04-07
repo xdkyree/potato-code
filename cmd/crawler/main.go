@@ -109,6 +109,14 @@ func main() {
 	}
 	log.Printf("✓ Loaded %d hazmat terms from %s", hazmatFilter.TermCount(), cfgData.Filter.HazmatFilePath)
 
+	// Initialize semantic deduplication for crawler with a dedicated key so
+	// crawler-stage dedup does not interfere with llmparser-stage dedup memory.
+	crawlerSimhashSetKey := config.GetEnv("CRAWLER_SIMHASH_SET_KEY", "crawler:simhash")
+	crawlerDedupAdapter := filter.NewRedisAdapterWithSimhashKey(queueClient.GetRedisClient(), crawlerSimhashSetKey)
+	crawlerDedupFilter := filter.NewDedupFilter(crawlerDedupAdapter, cfgData.Filter.SimhashTTL)
+	log.Printf("✓ Crawler semantic dedup enabled (key: %s, threshold: <=%d, ttl: %v)",
+		crawlerSimhashSetKey, filter.HammingDistanceThreshold, cfgData.Filter.SimhashTTL)
+
 	log.Printf("Worker ready. Waiting for URLs to crawl...")
 	log.Printf("Config: max_depth=%d, max_pages=%d, table=%s\n", cfg.MaxDepth, cfg.MaxPages, tableName)
 
@@ -207,6 +215,18 @@ func main() {
 			continue
 		}
 
+		// Fast pre-filter: drop URLs with hazmat terms before crawl/fetch work.
+		if containsHazmatURL, matchedTerm := hazmatFilter.ContainsHazmatTermInURL(urlData.URL); containsHazmatURL {
+			log.Printf("  ⚠ HAZMAT-URL: Dropping queued URL (matched term: %s): %s", matchedTerm, urlData.URL)
+			droppedHazmatCount++
+			if droppedHazmatCount%10 == 0 {
+				log.Printf("  [Stats] Dropped %d hazmat URLs so far", droppedHazmatCount)
+			}
+			_, _ = queueClient.AddToSet(queue.SetFilteredOut, urlData.URL)
+			queueClient.ClearRetryAttempts(queue.RetryURLsToCrawl, urlData.URL)
+			continue
+		}
+
 		// Crawl the URL
 		result, err := service.CrawlSingleURL(urlData.URL, urlData.Depth)
 		if err != nil {
@@ -228,6 +248,19 @@ func main() {
 			continue
 		}
 
+		// Fast post-fetch filter: reject obvious hazmat pages before Markdown conversion.
+		if result.HTMLContent != "" {
+			containsHazmatHTML, matchedTerm := hazmatFilter.ContainsHazmatTerm(result.HTMLContent)
+			if containsHazmatHTML {
+				log.Printf("  ⚠ HAZMAT-CONTENT: Dropping fetched URL from raw HTML (matched term: %s): %s", matchedTerm, urlData.URL)
+				droppedHazmatCount++
+				if droppedHazmatCount%10 == 0 {
+					log.Printf("  [Stats] Dropped %d hazmat URLs so far", droppedHazmatCount)
+				}
+				continue
+			}
+		}
+
 		// Convert HTML to Markdown for downstream processing
 		markdown := ""
 		if len(result.HTMLContent) > 0 {
@@ -244,12 +277,29 @@ func main() {
 		if markdown != "" {
 			containsHazmat, matchedTerm := hazmatFilter.ContainsHazmatTerm(markdown)
 			if containsHazmat {
-				log.Printf("  ⚠ HAZMAT: Dropping URL (matched term: %s): %s", matchedTerm, urlData.URL)
+				log.Printf("  ⚠ HAZMAT-CONTENT: Dropping fetched URL (matched term: %s): %s", matchedTerm, urlData.URL)
 				droppedHazmatCount++
 				if droppedHazmatCount%10 == 0 {
 					log.Printf("  [Stats] Dropped %d hazmat URLs so far", droppedHazmatCount)
 				}
 				continue
+			}
+		}
+
+		// Semantic SimHash dedupe before DB buffering (markdown preferred).
+		dedupText := strings.TrimSpace(markdown)
+		if dedupText == "" {
+			dedupText = strings.TrimSpace(string(result.HTMLContent))
+		}
+		if dedupText != "" {
+			isDuplicate, reason := crawlerDedupFilter.CheckDuplicate(ctx, dedupText)
+			if isDuplicate {
+				log.Printf("  ⚠ SEMANTIC-DUP: Dropping near-duplicate before DB save (%s): %s", reason, urlData.URL)
+				processedCount++
+				continue
+			}
+			if reason != "" {
+				log.Printf("  Warning: Semantic dedup check degraded for %s: %s", urlData.URL, reason)
 			}
 		}
 
@@ -309,11 +359,19 @@ func main() {
 		newCrawlURLs := 0
 		skippedDepth := 0
 		skippedSeen := 0
+		skippedHazmatURL := 0
 
 		for _, target := range result.DiscoveredTargets {
 			// Check depth limit first (fail fast)
 			if target.Depth > cfg.MaxDepth {
 				skippedDepth++
+				continue
+			}
+
+			// Skip discovered URLs that already match hazmat terms.
+			if containsHazmatURL, _ := hazmatFilter.ContainsHazmatTermInURL(target.URL); containsHazmatURL {
+				droppedHazmatCount++
+				skippedHazmatURL++
 				continue
 			}
 
@@ -349,8 +407,8 @@ func main() {
 			}
 		}
 
-		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen)",
-			newCrawlURLs, skippedDepth, skippedSeen)
+		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen, %d hazmat-url)",
+			newCrawlURLs, skippedDepth, skippedSeen, skippedHazmatURL)
 
 		processedCount++
 

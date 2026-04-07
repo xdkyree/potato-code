@@ -202,6 +202,15 @@ func main() {
 			continue
 		}
 
+		// Fast pre-filter: drop URLs that contain hazmat terms before any DB fetch.
+		urlFilterResult := filterService.EvaluateURL(job.URL)
+		if !urlFilterResult.ShouldProcess {
+			log.Printf("  Dropping URL by hazmat pre-check: %s (%s)", job.URL, urlFilterResult.DropReason)
+			queueClient.AddToSet(queue.SetLLMProcessed, job.URL)
+			queueClient.ClearRetryAttempts(queue.RetryRawToLLM, job.URL)
+			continue
+		}
+
 		// Fetch markdown (or HTML fallback) from ClickHouse
 		content, err := rawStore.GetByURL(ctx, rawTableName, job.URL)
 		if err != nil {

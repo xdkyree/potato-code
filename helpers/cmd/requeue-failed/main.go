@@ -60,7 +60,8 @@ func main() {
 	if *applyFilters {
 		log.Println("\nInitializing filter pipeline...")
 		cfg := config.Load()
-		redisAdapter := filter.NewRedisAdapter(redisClient)
+		requeueSimhashKey := config.GetEnv("REQUEUE_FILTER_SIMHASH_SET_KEY", "requeue:simhash")
+		redisAdapter := filter.NewRedisAdapterWithSimhashKey(redisClient, requeueSimhashKey)
 		fileLoader := filter.NewOSFileLoader()
 
 		// Load critical keywords from file
@@ -80,6 +81,7 @@ func main() {
 			log.Fatalf("Failed to initialize filter service: %v", err)
 		}
 		log.Println("  ✓ Filter service initialized")
+		log.Printf("  Requeue dedup key: %s", requeueSimhashKey)
 		stats := filterService.Stats()
 		log.Printf("  Filter stats: hazmat_terms=%d, keywords=%d", stats["hazmat_terms_loaded"], stats["keyword_count"])
 	} else {
@@ -277,6 +279,8 @@ func main() {
 	requeued := 0
 	failed := 0
 	filtered := 0
+	dedupReset := 0
+	skippedByDedup := 0
 	rawTableName := config.GetEnv("CLICKHOUSE_RAW_TABLE", "raw")
 
 	for i, url := range toRequeue {
@@ -309,17 +313,32 @@ func main() {
 		}
 
 		// Use PushWithPriority which prevents duplicate entries
-		_, err := queueClient.PushWithPriority(queue.QueueRawToLLM, queue.SetLLMQueued, struct {
+		// IMPORTANT: these URLs come from set:llm_queued and failed previously,
+		// so remove the old dedup marker first to allow true requeue.
+		if removed, remErr := redisClient.SRem(ctx, queue.SetLLMQueued, url).Result(); remErr != nil {
+			log.Printf("  [%d/%d] Failed to reset dedup marker for %s: %v", i+1, len(toRequeue), url, remErr)
+			failed++
+			continue
+		} else if removed > 0 {
+			dedupReset++
+		}
+
+		added, err := queueClient.PushWithPriority(queue.QueueRawToLLM, queue.SetLLMQueued, struct {
 			URL string `json:"url"`
 		}{URL: url}, url, score)
 
 		if err != nil {
 			log.Printf("  [%d/%d] Failed to requeue %s: %v", i+1, len(toRequeue), url, err)
 			failed++
+		} else if !added {
+			skippedByDedup++
+			if (i+1)%100 == 0 {
+				log.Printf("  Progress: %d/%d processed (%d requeued, %d filtered, %d skipped by dedup)", i+1, len(toRequeue), requeued, filtered, skippedByDedup)
+			}
 		} else {
 			requeued++
 			if (i+1)%100 == 0 || i == len(toRequeue)-1 {
-				log.Printf("  Progress: %d/%d processed (%d requeued, %d filtered)", i+1, len(toRequeue), requeued, filtered)
+				log.Printf("  Progress: %d/%d processed (%d requeued, %d filtered, %d skipped by dedup)", i+1, len(toRequeue), requeued, filtered, skippedByDedup)
 			}
 		}
 
@@ -331,8 +350,12 @@ func main() {
 
 	log.Println("\n=== Summary ===")
 	log.Printf("Successfully requeued: %d URLs", requeued)
+	log.Printf("Dedup markers reset in %s: %d", queue.SetLLMQueued, dedupReset)
 	if *applyFilters {
 		log.Printf("Filtered out (hazmat/duplicates/no keywords): %d URLs", filtered)
+	}
+	if skippedByDedup > 0 {
+		log.Printf("Skipped by dedup despite reset: %d URLs", skippedByDedup)
 	}
 	if failed > 0 {
 		log.Printf("Failed to requeue: %d URLs", failed)
