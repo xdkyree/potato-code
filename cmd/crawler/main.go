@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -23,13 +25,16 @@ func main() {
 	log.Println("=== Crawler Worker ===")
 
 	// Create context with cancellation for graceful shutdown
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")
 	torHost := config.GetEnv("TOR_SOCKS_HOST", "tor")
 	torPortStr := config.GetEnv("TOR_SOCKS_PORT", "9050")
-	torPort, _ := strconv.Atoi(torPortStr)
+	torPort, err := strconv.Atoi(torPortStr)
+	if err != nil {
+		log.Fatalf("invalid TOR_SOCKS_PORT %q: %v", torPortStr, err)
+	}
 	clickhouseDSN, err := config.GetRequiredEnv("CLICKHOUSE_DSN")
 	if err != nil {
 		log.Fatal(err)
@@ -57,7 +62,11 @@ func main() {
 				break
 			}
 			log.Println("  Seeder not ready yet, waiting 5 seconds...")
-			time.Sleep(5 * time.Second)
+			select {
+			case <-ctx.Done():
+				log.Fatalf("shutdown before seeder ready: %v", ctx.Err())
+			case <-time.After(5 * time.Second):
+			}
 		}
 	}
 
@@ -65,7 +74,7 @@ func main() {
 	torClient, err := torhttp.NewTorHTTPClient(torhttp.ClientConfig{
 		SocksHost: torHost,
 		SocksPort: torPort,
-		UserAgent: "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0",
+		UserAgent: config.DefaultUserAgent,
 		Timeout:   60 * time.Second,
 	})
 	if err != nil {
@@ -80,7 +89,7 @@ func main() {
 		TorProxyAddr:   fmt.Sprintf("socks5://%s:%d", torHost, torPort),
 	}
 
-	service := crawler.NewService("", torClient, cfg)
+	service := crawler.NewService(torClient, cfg)
 
 	// 4. Initialize ClickHouse Store
 	store, err := rawstore.NewClickHouseStore(clickhouseDSN)
@@ -375,36 +384,23 @@ func main() {
 				continue
 			}
 
-			// Check if already seen/queued
-			alreadySeen, err := queueClient.IsInSet(queue.SetCrawledURLs, target.URL)
+			// Atomically check-and-enqueue to eliminate the TOCTOU race where two
+			// crawler replicas both see IsInSet→false for the same URL and queue it twice.
+			added, err := queueClient.PushUnique(
+				queue.QueueURLsToCrawl,
+				queue.SetCrawledURLs,
+				crawler.CrawlJob{URL: target.URL, Depth: target.Depth},
+				target.URL,
+			)
 			if err != nil {
-				log.Printf("  Error checking seen set: %v", err)
+				log.Printf("  Error queuing %s: %v", target.URL, err)
 				continue
 			}
-
-			if alreadySeen {
+			if !added {
 				skippedSeen++
 				continue
 			}
-
-			// Mark as seen only when actually queueing
-			_, err = queueClient.AddToSet(queue.SetCrawledURLs, target.URL)
-			if err != nil {
-				log.Printf("  Error adding to seen set: %v", err)
-				continue
-			}
-
-			// Queue for crawling
-			err = queueClient.Push(
-				queue.QueueURLsToCrawl,
-				map[string]interface{}{
-					"url":   target.URL,
-					"depth": target.Depth,
-				},
-			)
-			if err == nil {
-				newCrawlURLs++
-			}
+			newCrawlURLs++
 		}
 
 		log.Printf("  ✓ Queued %d new URLs (skipped: %d too deep, %d already seen, %d hazmat-url)",

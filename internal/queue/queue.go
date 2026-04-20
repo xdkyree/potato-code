@@ -189,9 +189,13 @@ return 1
 // the TOCTOU race that a pipeline-based approach has under concurrent workers.
 // Returns true if item was added.
 func (c *Client) PushUnique(queueName, setName string, data interface{}, key string) (bool, error) {
+	payload, err := marshalToString(data)
+	if err != nil {
+		return false, fmt.Errorf("failed to marshal data: %w", err)
+	}
 	result, err := pushUniqueScript.Run(c.ctx, c.redis,
 		[]string{setName, queueName},
-		key, mustMarshal(data),
+		key, payload,
 	).Int()
 	if err != nil {
 		return false, fmt.Errorf("failed to push unique: %w", err)
@@ -205,9 +209,13 @@ func (c *Client) PushUnique(queueName, setName string, data interface{}, key str
 // the TOCTOU race that a pipeline-based approach has under concurrent workers.
 // Returns true if item was added (not already in dedup set).
 func (c *Client) PushWithPriority(queueName, setName string, data interface{}, key string, score float64) (bool, error) {
+	payload, err := marshalToString(data)
+	if err != nil {
+		return false, fmt.Errorf("failed to marshal data: %w", err)
+	}
 	result, err := pushWithPriorityScript.Run(c.ctx, c.redis,
 		[]string{setName, queueName},
-		key, fmt.Sprintf("%g", score), mustMarshal(data),
+		key, fmt.Sprintf("%g", score), payload,
 	).Int()
 	if err != nil {
 		return false, fmt.Errorf("failed to push with priority: %w", err)
@@ -295,13 +303,13 @@ func (c *Client) GetStats() (map[string]int64, error) {
 	return stats, nil
 }
 
-// mustMarshal marshals data or panics (for internal use)
-func mustMarshal(v interface{}) string {
+// marshalToString marshals data to a JSON string, returning an error instead of panicking.
+func marshalToString(v interface{}) (string, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		panic(err)
+		return "", fmt.Errorf("failed to marshal to JSON: %w", err)
 	}
-	return string(data)
+	return string(data), nil
 }
 
 // RetryJob wraps job data with retry metadata
@@ -386,9 +394,13 @@ func (c *Client) PushForRetry(retryQueueName string, data interface{}, itemKey s
 	}
 
 	// Push to retry queue (sorted set) with retry timestamp as score
+	memberStr, err := marshalToString(retryJob)
+	if err != nil {
+		return false, fmt.Errorf("failed to marshal retry job: %w", err)
+	}
 	err = c.redis.ZAdd(c.ctx, retryQueueName, redis.Z{
 		Score:  retryTimestamp,
-		Member: mustMarshal(retryJob),
+		Member: memberStr,
 	}).Err()
 
 	if err != nil {
@@ -438,9 +450,13 @@ func (c *Client) PushForRetryPriority(retryQueueName string, data interface{}, i
 		OriginalScore: originalScore,
 	}
 
+	memberStr, err := marshalToString(retryJob)
+	if err != nil {
+		return false, fmt.Errorf("failed to marshal retry job: %w", err)
+	}
 	err = c.redis.ZAdd(c.ctx, retryQueueName, redis.Z{
 		Score:  float64(retryAt.Unix()),
-		Member: mustMarshal(retryJob),
+		Member: memberStr,
 	}).Err()
 	if err != nil {
 		return false, fmt.Errorf("failed to push to retry queue: %w", err)
@@ -451,52 +467,37 @@ func (c *Client) PushForRetryPriority(retryQueueName string, data interface{}, i
 	return true, nil
 }
 
-// PopRetryReady checks retry queue and moves ready items back to main queue
-// Returns the number of items moved
+// popRetryReadyScript atomically moves items from the retry sorted-set to the main FIFO queue.
+// KEYS[1] = retry sorted set, KEYS[2] = main list queue
+// ARGV[1] = current unix timestamp (upper bound score, inclusive)
+// Each ZSET member is a serialised RetryJob; the script extracts the inner 'data' field via
+// cjson so that the main-queue consumers receive exactly the original job payload.
+// Returns the number of items moved.
+var popRetryReadyScript = redis.NewScript(`
+local items = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 100)
+for _, item in ipairs(items) do
+    local job = cjson.decode(item)
+    redis.call('RPUSH', KEYS[2], cjson.encode(job['data']))
+    redis.call('ZREM', KEYS[1], item)
+end
+return #items
+`)
+
+// PopRetryReady checks the retry queue and moves ready items back to the main queue atomically.
+// Returns the number of items moved.
 func (c *Client) PopRetryReady(retryQueueName, mainQueueName string) (int, error) {
-	now := float64(time.Now().Unix())
-
-	// Get items ready for retry (score <= current time)
-	result, err := c.redis.ZRangeByScoreWithScores(c.ctx, retryQueueName, &redis.ZRangeBy{
-		Min:   "-inf",
-		Max:   fmt.Sprintf("%f", now),
-		Count: 100, // Process up to 100 items at a time
-	}).Result()
-
+	now := fmt.Sprintf("%d", time.Now().Unix())
+	n, err := popRetryReadyScript.Run(c.ctx, c.redis,
+		[]string{retryQueueName, mainQueueName},
+		now,
+	).Int()
 	if err != nil {
-		return 0, fmt.Errorf("failed to get retry items: %w", err)
+		return 0, fmt.Errorf("failed to pop retry items: %w", err)
 	}
-
-	if len(result) == 0 {
-		return 0, nil
+	if n > 0 {
+		log.Printf("Moved %d retry item(s) from %s to %s", n, retryQueueName, mainQueueName)
 	}
-
-	count := 0
-	for _, z := range result {
-		var retryJob RetryJob
-		if err := json.Unmarshal([]byte(z.Member.(string)), &retryJob); err != nil {
-			log.Printf("Failed to unmarshal retry job: %v", err)
-			continue
-		}
-
-		// Push back to main queue (Data is already JSON, convert to string)
-		if err := c.redis.RPush(c.ctx, mainQueueName, string(retryJob.Data)).Err(); err != nil {
-			log.Printf("Failed to push retry item to main queue: %v", err)
-			continue
-		}
-
-		// Remove from retry queue
-		if err := c.redis.ZRem(c.ctx, retryQueueName, z.Member).Err(); err != nil {
-			log.Printf("Failed to remove from retry queue: %v", err)
-			// Item was pushed to main queue, so continue anyway
-		}
-
-		count++
-		log.Printf("Moved retry item (attempt #%d, last error: %s) from %s to %s",
-			retryJob.Attempts, retryJob.LastError, retryQueueName, mainQueueName)
-	}
-
-	return count, nil
+	return n, nil
 }
 
 // PopRetryReadyToPriorityQueue checks retry queue and moves ready items back to priority queue (sorted set)

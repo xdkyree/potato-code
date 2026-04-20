@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/solver"
 )
 
@@ -25,17 +26,15 @@ var (
 
 // Service handles target discovery
 type Service struct {
-	targetsFile string
-	httpClient  *http.Client
-	config      CrawlConfig
+	httpClient *http.Client
+	config     CrawlConfig
 }
 
 // NewService creates a new crawler service
-func NewService(targetsFile string, httpClient *http.Client, cfg CrawlConfig) *Service {
+func NewService(httpClient *http.Client, cfg CrawlConfig) *Service {
 	return &Service{
-		targetsFile: targetsFile,
-		httpClient:  httpClient,
-		config:      cfg,
+		httpClient: httpClient,
+		config:     cfg,
 	}
 }
 
@@ -217,7 +216,7 @@ func (s *Service) fetchPageWithStatus(url string) (string, int, error) {
 		return "", 0, err
 	}
 
-	userAgent := "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0"
+	userAgent := config.DefaultUserAgent
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := s.httpClient.Do(req)

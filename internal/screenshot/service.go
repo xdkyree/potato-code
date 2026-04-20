@@ -10,6 +10,8 @@ import (
 
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+
+	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 )
 
 // silenceUnmarshalErrors suppresses benign CDP event decode warnings caused by
@@ -33,7 +35,7 @@ type Service struct {
 
 func NewService(proxyAddr, userAgent string, timeout, renderWait time.Duration, jpegQuality int64) *Service {
 	if userAgent == "" {
-		userAgent = "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0"
+		userAgent = config.DefaultUserAgent
 	}
 	if timeout <= 0 {
 		timeout = 90 * time.Second

@@ -3,7 +3,6 @@ package screenshot
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
@@ -118,9 +117,4 @@ func (s *Store) HasScreenshotForURL(ctx context.Context, tableName, targetURL st
 	return cnt > 0, nil
 }
 
-func zeroTime(t time.Time) time.Time {
-	if t.IsZero() {
-		return time.Now().UTC()
-	}
-	return t.UTC()
-}
+

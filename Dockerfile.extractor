@@ -21,13 +21,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /extractor cmd/extract
 # Final stage
 FROM alpine:3.19
 
-# Add CA certificates (though no network needed)
-RUN apk add --no-cache ca-certificates
-
 # Create non-root user
 RUN adduser -D -u 1000 extractor
 
 WORKDIR /app
+
+# Copy CA bundle from build image to avoid runtime apk dependency
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # Copy binary from builder
 COPY --from=builder /extractor /app/extractor

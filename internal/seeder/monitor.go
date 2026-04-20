@@ -58,7 +58,7 @@ func NewMonitor(redisURL string, torConfig torhttp.ClientConfig, checkInterval t
 	}, nil
 }
 
-func (m *Monitor) Start() {
+	func (m *Monitor) Start(ctx context.Context) {
 	log.Println("Starting Seeder Monitor...")
 	ticker := time.NewTicker(m.interval)
 	defer ticker.Stop()
@@ -66,8 +66,13 @@ func (m *Monitor) Start() {
 	// Initial run
 	m.runCycle()
 
-	for range ticker.C {
-		m.runCycle()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.runCycle()
+		}
 	}
 }
 
@@ -145,7 +150,9 @@ func (m *Monitor) processURL(u string) bool {
 		}
 
 		// Update last crawled
-		m.redis.HSet(m.ctx, RedisKeyLastCrawled, u, time.Now().Unix())
+		if err := m.redis.HSet(m.ctx, RedisKeyLastCrawled, u, time.Now().Unix()).Err(); err != nil {
+			log.Printf("warn: failed to update last crawled for %s: %v", u, err)
+		}
 		return true
 	} else {
 		// Log verbose? Might be too noisy.

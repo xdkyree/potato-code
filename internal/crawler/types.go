@@ -12,7 +12,6 @@ type Target struct {
 type CrawlResult struct {
 	DiscoveredTargets []Target `json:"discovered_targets"`
 	TotalFound        int      `json:"total_found"`
-	NewTargets        int      `json:"new_targets"`
 	HTMLContent       string   `json:"html_content,omitempty"` // Fetched HTML (to avoid re-fetching)
 	StatusCode        int      `json:"status_code,omitempty"`  // HTTP status code
 }

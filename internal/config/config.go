@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// DefaultUserAgent is the browser user-agent string used across all HTTP clients.
+const DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0"
+
 // Config holds all configuration for the pipeline components.
 type Config struct {
 	Filter FilterConfig

@@ -11,6 +11,7 @@ import (
 var (
 	excessiveNewlines = regexp.MustCompile(`\n{3,}`)
 	multipleSpaces    = regexp.MustCompile(`  +`)
+	markdownLinkRe    = regexp.MustCompile(`\[([^\]]*)]\([^)]*\)`)
 )
 
 // HTMLToMarkdown converts HTML content to clean markdown for LLM analysis
@@ -105,23 +106,7 @@ func removeMarkdownFormatting(md string) string {
 	text = strings.ReplaceAll(text, "`", "")
 
 	// Remove links but keep the text [text](url) -> text
-	for strings.Contains(text, "](") {
-		start := strings.Index(text, "[")
-		if start == -1 {
-			break
-		}
-		mid := strings.Index(text[start:], "](")
-		if mid == -1 {
-			break
-		}
-		end := strings.Index(text[start+mid:], ")")
-		if end == -1 {
-			break
-		}
-
-		linkText := text[start+1 : start+mid]
-		text = text[:start] + linkText + text[start+mid+end+1:]
-	}
+	text = markdownLinkRe.ReplaceAllString(text, "$1")
 
 	// Collapse multiple spaces
 	text = multipleSpaces.ReplaceAllString(text, " ")

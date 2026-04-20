@@ -12,14 +12,20 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o screenshot ./cmd/
 # Runtime stage
 FROM alpine:3.19
 
-RUN apk add --no-cache \
-    chromium \
-    chromium-chromedriver \
-    harfbuzz \
-    nss \
-    freetype \
-    ttf-freefont \
-    ca-certificates
+RUN set -eux; \
+    for i in 1 2 3; do \
+        apk add --no-cache \
+            chromium \
+            chromium-chromedriver \
+            harfbuzz \
+            nss \
+            freetype \
+            ttf-freefont \
+            ca-certificates && break; \
+        echo "apk install failed (attempt ${i}), retrying..."; \
+        if [ "$i" -eq 3 ]; then exit 1; fi; \
+        sleep 2; \
+    done
 
 WORKDIR /app
 COPY --from=builder /build/screenshot .

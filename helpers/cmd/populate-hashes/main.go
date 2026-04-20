@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/contenthash"
 	"github.com/kyree/darkweb-intel-pipeline/internal/rawstore"
@@ -150,11 +151,11 @@ func main() {
 			// Build batch ALTER TABLE query
 			// Note: ClickHouse doesn't have traditional UPDATE, we use ALTER TABLE
 			for _, item := range updateBatch {
-				query := fmt.Sprintf(
-					"ALTER TABLE %s UPDATE content_hash = '%s' WHERE url = '%s'",
-					*table, item.hash, item.url,
-				)
-				if err := rawStore.Exec(ctx, query); err != nil {
+				ctx2 := clickhouse.Context(ctx, clickhouse.WithParameters(clickhouse.Parameters{
+					"hash": item.hash,
+					"url":  item.url,
+				}))
+				if err := rawStore.Exec(ctx2, fmt.Sprintf("ALTER TABLE %s UPDATE content_hash = {hash:String} WHERE url = {url:String}", *table)); err != nil {
 					log.Printf("\n⚠ Failed to update hash for %s: %v", item.url, err)
 				}
 			}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -43,7 +45,7 @@ func main() {
 	log.Println("=== Extractor Worker (HardIOC Extraction) ===")
 
 	// Create context with cancellation for graceful shutdown
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
 	redisURL := config.GetEnv("REDIS_URL", "redis://localhost:6379")

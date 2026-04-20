@@ -55,3 +55,6 @@ tmp/
 # OS cruft
 .DS_Store
 Thumbs.db
+
+backups
+docs

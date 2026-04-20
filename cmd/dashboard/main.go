@@ -7,9 +7,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -47,7 +49,10 @@ func main() {
 	}
 	defer store.Close()
 
-	if err := store.EnsureTable(context.Background(), reviewTable); err != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+
+	if err := store.EnsureTable(ctx, reviewTable); err != nil {
 		log.Fatalf("Failed to ensure review table: %v", err)
 	}
 

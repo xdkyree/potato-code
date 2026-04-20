@@ -22,14 +22,20 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /crawler cmd/crawler/m
 FROM alpine:3.19
 
 # Install Chromium and dependencies for headless browser
-RUN apk add --no-cache \
-    chromium \
-    chromium-chromedriver \
-    harfbuzz \
-    nss \
-    freetype \
-    ttf-freefont \
-    ca-certificates
+RUN set -eux; \
+    for i in 1 2 3; do \
+        apk add --no-cache \
+            chromium \
+            chromium-chromedriver \
+            harfbuzz \
+            nss \
+            freetype \
+            ttf-freefont \
+            ca-certificates && break; \
+        echo "apk install failed (attempt ${i}), retrying..."; \
+        if [ "$i" -eq 3 ]; then exit 1; fi; \
+        sleep 2; \
+    done
 
 # Create non-root user
 RUN adduser -D -u 1000 crawler

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -73,7 +75,8 @@ func main() {
 	defer store.Close()
 
 	// Ensure table exists
-	ctx := context.Background()
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
 	if err := store.EnsureTable(ctx, tableName); err != nil {
 		log.Fatalf("Failed to create table: %v", err)
 	}

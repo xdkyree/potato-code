@@ -14,7 +14,7 @@ type FilterService struct {
 	hazmatFilter   *HazmatFilter
 	dedupFilter    *DedupFilter
 	redisClient    RedisClient
-	skipDedup      bool // Skip deduplication stage (useful for cleanup operations)
+	skipDedup      atomic.Bool // Skip deduplication stage (useful for cleanup operations)
 
 	// Atomic counters - safe to read concurrently without a mutex
 	processed      atomic.Int64
@@ -97,10 +97,9 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 
 	// Stage 1: Keyword Allow-list
 	log.Printf("→ Filter Stage 1: Checking keyword allow-list...")
-	hasKeywords := f.keywordMatcher.HasMatch(text)
 	matches := f.keywordMatcher.GetMatches(text)
 
-	if !hasKeywords {
+	if len(matches) == 0 {
 		elapsed := time.Since(start)
 		log.Printf("✗ Filter Stage 1: No critical keywords found (%.2fms)",
 			elapsed.Seconds()*1000)
@@ -137,7 +136,7 @@ func (f *FilterService) Evaluate(ctx context.Context, text string) FilterResult 
 		time.Since(stage2Start).Seconds()*1000)
 
 	// Stage 3: Semantic Deduplication
-	if !f.skipDedup {
+	if !f.skipDedup.Load() {
 		stage3Start := time.Now()
 		log.Printf("→ Filter Stage 3: Checking semantic deduplication...")
 		isDuplicate, reason := f.dedupFilter.CheckDuplicate(ctx, text)
@@ -197,7 +196,7 @@ func (f *FilterService) EvaluateURL(url string) FilterResult {
 // SetSkipDedup enables or disables the deduplication stage.
 // Useful for cleanup operations where deduplication is not needed.
 func (f *FilterService) SetSkipDedup(skip bool) {
-	f.skipDedup = skip
+	f.skipDedup.Store(skip)
 }
 
 // Stats returns runtime statistics about the filter service.
@@ -216,7 +215,7 @@ func (f *FilterService) Stats() map[string]interface{} {
 	return map[string]interface{}{
 		"hazmat_terms_loaded": f.hazmatFilter.TermCount(),
 		"keyword_count":       f.keywordMatcher.KeywordCount(),
-		"skip_dedup":          f.skipDedup,
+		"skip_dedup":          f.skipDedup.Load(),
 		"processed":           processed,
 		"dropped_keyword":     droppedKeyword,
 		"dropped_hazmat":      droppedHazmat,

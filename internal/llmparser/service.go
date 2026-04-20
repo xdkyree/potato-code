@@ -27,6 +27,12 @@ type OllamaService struct {
 	client *http.Client
 }
 
+type ollamaTagsResponse struct {
+	Models []struct {
+		Name string `json:"name"`
+	} `json:"models"`
+}
+
 // CheckHealth verifies Ollama is accessible
 func (s *OllamaService) CheckHealth(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -55,6 +61,11 @@ func (s *OllamaService) CheckHealth(ctx context.Context) error {
 // This prevents the worker from processing jobs when the inference server is down
 func (s *OllamaService) WaitForOllama(ctx context.Context) {
 	for {
+		if err := ctx.Err(); err != nil {
+			log.Printf("⚠ Stopping Ollama wait loop: %v", err)
+			return
+		}
+
 		// Create a short timeout for the connectivity check
 		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 
@@ -63,7 +74,12 @@ func (s *OllamaService) WaitForOllama(ctx context.Context) {
 			cancel()
 			log.Printf("⚠ Ollama unreachable (failed to create request): %v", err)
 			log.Printf("  Pausing for 30 seconds before retry...")
-			time.Sleep(30 * time.Second)
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
 			continue
 		}
 
@@ -74,25 +90,107 @@ func (s *OllamaService) WaitForOllama(ctx context.Context) {
 			// Connection failed - Ollama is down or unreachable
 			log.Printf("⚠ Ollama unreachable at %s: %v", s.url, err)
 			log.Printf("  Pausing for 30 seconds before retry...")
-			time.Sleep(30 * time.Second)
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
 			continue
 		}
 
-		resp.Body.Close()
-
 		if resp.StatusCode >= 500 {
 			// Server error (502 Bad Gateway, 503 Service Unavailable, etc.)
+			resp.Body.Close()
 			log.Printf("⚠ Ollama server error (status %d)", resp.StatusCode)
 			log.Printf("  Pausing for 30 seconds before retry...")
-			time.Sleep(30 * time.Second)
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
+			continue
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			log.Printf("⚠ Ollama returned unexpected status %d", resp.StatusCode)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
+			continue
+		}
+
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			log.Printf("⚠ Failed reading Ollama tags response: %v", err)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
+			continue
+		}
+
+		var tags ollamaTagsResponse
+		if err := json.Unmarshal(body, &tags); err != nil {
+			log.Printf("⚠ Failed parsing Ollama tags response: %v", err)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
+			continue
+		}
+
+		if !isOllamaModelAvailable(tags.Models, s.model) {
+			log.Printf("⚠ Ollama reachable, but model %q is not available yet", s.model)
+			log.Printf("  Pausing for 30 seconds before retry...")
+			select {
+			case <-ctx.Done():
+				log.Printf("Stopping Ollama wait: %v", ctx.Err())
+				return
+			case <-time.After(30 * time.Second):
+			}
 			continue
 		}
 
 		// Success - Ollama is reachable
-		resp.Body.Close()
-		log.Printf("✓ Ollama is ready")
+		log.Printf("✓ Ollama is ready and model %q is available", s.model)
 		return
 	}
+}
+
+func isOllamaModelAvailable(models []struct{ Name string `json:"name"` }, requiredModel string) bool {
+	required := strings.TrimSpace(requiredModel)
+	if required == "" {
+		return true
+	}
+
+	for _, model := range models {
+		name := strings.TrimSpace(model.Name)
+		if name == required {
+			return true
+		}
+
+		// Allow callers to configure model without tag (e.g. "llama3.2") while
+		// Ollama lists it with a tag (e.g. "llama3.2:latest").
+		if !strings.Contains(required, ":") && strings.HasPrefix(name, required+":") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // NewOllamaService creates a new Ollama service
@@ -380,7 +478,11 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 		log.Printf("  Chunk %d: %d chars (pos %d-%d)", i+1, len(sc.Text), sc.Start, sc.End)
 	}
 
-	var allResults []*ThreatIntel
+	type chunkResult struct {
+		chunkIdx int
+		intel    *ThreatIntel
+	}
+	var allResults []chunkResult
 	var relevantFound bool
 	var lastError error
 	var successfulChunks int
@@ -408,7 +510,7 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 		for _, intel := range intels {
 			if intel != nil && intel.Relevant {
 				relevantFound = true
-				allResults = append(allResults, intel)
+				allResults = append(allResults, chunkResult{chunkIdx: i, intel: intel})
 			}
 		}
 	}
@@ -437,9 +539,10 @@ func (s *OllamaService) Analyze(ctx context.Context, url, content string, keywor
 	var results []LLMExtracted
 	extractedAt := time.Now()
 
-	for i, intel := range allResults {
+	for _, r := range allResults {
 		// Find which chunk this intelligence came from
-		chunkIndex := i
+		chunkIndex := r.chunkIdx
+		intel := r.intel
 
 		result := LLMExtracted{
 			URL:         url,

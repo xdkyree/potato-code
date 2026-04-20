@@ -5,9 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
+	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
 	"github.com/kyree/darkweb-intel-pipeline/internal/filter"
 	"github.com/kyree/darkweb-intel-pipeline/internal/queue"
@@ -137,21 +137,10 @@ func main() {
 	// Step 4: Get threat scores from hard_iocs table for priority ordering
 	log.Println("\nStep 4: Fetching threat scores from hard_iocs...")
 
-	// Build safe SQL with proper escaping
-	urlList := make([]string, len(llmQueued))
-	for i, url := range llmQueued {
-		urlList[i] = "'" + strings.ReplaceAll(url, "'", "''") + "'"
-	}
-	urlsSQL := strings.Join(urlList, ",")
-
-	scoreQuery := fmt.Sprintf(`
-		SELECT url, argMax(total_score, extracted_at) as score
-		FROM %s
-		WHERE url IN (%s)
-		GROUP BY url
-	`, hardIOCsTable, urlsSQL)
-
-	rows, err = conn.Query(ctx, scoreQuery)
+	rows, err = conn.Query(ctx,
+		fmt.Sprintf("SELECT url, argMax(threat_score, extracted_at) as score FROM %s WHERE url IN {urls:Array(String)} GROUP BY url", hardIOCsTable),
+		clickhouse.Named("urls", llmQueued),
+	)
 	if err != nil {
 		log.Printf("  Warning: Failed to fetch scores: %v (will use default score)", err)
 	}

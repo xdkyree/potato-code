@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -23,7 +25,7 @@ func main() {
 	llmTable := config.GetEnv("CLICKHOUSE_LLM_TABLE", "llm_extracted")
 	torHost := config.GetEnv("TOR_SOCKS_HOST", "tor")
 	torPort := config.GetEnv("TOR_SOCKS_PORT", "9050")
-	userAgent := config.GetEnv("SCREENSHOT_USER_AGENT", "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
+	userAgent := config.GetEnv("SCREENSHOT_USER_AGENT", config.DefaultUserAgent)
 
 	captureTimeout := time.Duration(config.GetEnvInt("SCREENSHOT_CAPTURE_TIMEOUT_SECONDS", 90)) * time.Second
 	renderWait := time.Duration(config.GetEnvInt("SCREENSHOT_RENDER_WAIT_SECONDS", 2)) * time.Second
@@ -44,7 +46,8 @@ func main() {
 	}
 	defer store.Close()
 
-	ctx := context.Background()
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
 	if err := store.EnsureTable(ctx, tableName); err != nil {
 		log.Fatalf("Failed to ensure screenshot table: %v", err)
 	}

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"log"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/kyree/darkweb-intel-pipeline/internal/config"
@@ -17,7 +20,10 @@ func main() {
 	redisURL := config.GetEnv("REDIS_URL", "redis://redis:6379")
 	torHost := config.GetEnv("TOR_SOCKS_HOST", "tor")
 	torPortStr := config.GetEnv("TOR_SOCKS_PORT", "9050")
-	torPort, _ := strconv.Atoi(torPortStr)
+	torPort, err := strconv.Atoi(torPortStr)
+	if err != nil {
+		log.Fatalf("invalid TOR_SOCKS_PORT %q: %v", torPortStr, err)
+	}
 
 	checkIntervalStr := config.GetEnv("SEEDER_INTERVAL", "1h")
 	checkInterval, err := time.ParseDuration(checkIntervalStr)
@@ -29,7 +35,7 @@ func main() {
 	torConfig := torhttp.ClientConfig{
 		SocksHost: torHost,
 		SocksPort: torPort,
-		UserAgent: "Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0",
+		UserAgent: config.DefaultUserAgent,
 		Timeout:   60 * time.Second,
 	}
 
@@ -58,6 +64,11 @@ func main() {
 
 	log.Println("✓ Monitor created successfully")
 
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+
 	// 3. Start
-	monitor.Start()
+	go monitor.Start(ctx)
+	<-ctx.Done()
+	log.Println("Seeder shutting down...")
 }

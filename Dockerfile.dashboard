@@ -20,8 +20,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o dashboard ./cmd/d
 
 # Runtime stage
 FROM alpine:3.19
-RUN apk add --no-cache ca-certificates
 WORKDIR /app
+COPY --from=go-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=go-builder /build/dashboard /app/dashboard
 COPY --from=web-builder /web/dist /app/web-dist
 ENV HITL_STATIC_DIR=/app/web-dist

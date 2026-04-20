@@ -3,6 +3,7 @@ package filter
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -17,6 +18,7 @@ const (
 type RedisAdapter struct {
 	client        *redis.Client
 	simhashSetKey string
+	storedTTL     atomic.Int64 // nanoseconds; set by AddSimhash, read by CheckSimhashDuplicate
 }
 
 // NewRedisAdapter creates a new Redis adapter wrapping a go-redis client.
@@ -48,12 +50,12 @@ func (r *RedisAdapter) GetSet(ctx context.Context, key string) ([]string, error)
 }
 
 // CheckSimhashDuplicate checks if a simhash exists within maxDistance Hamming distance.
-// Uses a Redis sorted set where scores are the simhash values.
+// Uses a Redis sorted set where members are hash strings and scores are insertion timestamps.
 func (r *RedisAdapter) CheckSimhashDuplicate(ctx context.Context, hash uint64, maxDistance int) (bool, error) {
-	// Query strategy: Use ZRANGEBYSCORE to find hashes in a range around the target hash.
-	// For Hamming distance, we need to check bit differences, which is complex.
-	// A practical approach: retrieve all hashes and compute Hamming distance in memory.
-	// For large datasets, consider using a more sophisticated approach (e.g., LSH).
+	// Prune stale entries using the TTL last seen from AddSimhash.
+	if storedTTL := time.Duration(r.storedTTL.Load()); storedTTL > 0 {
+		_ = r.PruneStale(ctx, storedTTL)
+	}
 
 	// Get all existing hashes (this works for moderate datasets)
 	// In production with millions of hashes, consider using a more scalable approach
@@ -81,27 +83,26 @@ func (r *RedisAdapter) CheckSimhashDuplicate(ctx context.Context, hash uint64, m
 	return false, nil
 }
 
-// AddSimhash adds a simhash to the Redis sorted set with TTL.
-// The score is the hash value itself for efficient range queries.
+// AddSimhash adds a simhash to the Redis sorted set.
+// The score is the insertion Unix timestamp; stale entries are pruned by PruneStale.
 func (r *RedisAdapter) AddSimhash(ctx context.Context, hash uint64, ttl time.Duration) error {
-	// Use hash as both member and score
 	hashStr := fmt.Sprintf("%d", hash)
+	r.storedTTL.Store(int64(ttl))
 
-	// Add to sorted set
 	if err := r.client.ZAdd(ctx, r.simhashSetKey, redis.Z{
-		Score:  float64(hash),
+		Score:  float64(time.Now().Unix()),
 		Member: hashStr,
 	}).Err(); err != nil {
 		return fmt.Errorf("failed to add simhash: %w", err)
 	}
 
-	// Set TTL on the entire sorted set (this affects all members)
-	// Note: For per-member TTLs, consider using individual keys or Redis Streams
-	if err := r.client.Expire(ctx, r.simhashSetKey, ttl).Err(); err != nil {
-		return fmt.Errorf("failed to set TTL on simhash set: %w", err)
-	}
-
 	return nil
+}
+
+// PruneStale removes simhash entries older than ttl from the sorted set.
+func (r *RedisAdapter) PruneStale(ctx context.Context, ttl time.Duration) error {
+	cutoff := float64(time.Now().Add(-ttl).Unix())
+	return r.client.ZRemRangeByScore(ctx, r.simhashSetKey, "-inf", fmt.Sprintf("%f", cutoff)).Err()
 }
 
 // hammingDistance calculates the Hamming distance between two uint64 values.
