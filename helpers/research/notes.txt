@@ -1,2 +1,0 @@
-Athena is a stable DDoS bot coded in C++ (zero dependencies) perfect for infecting and herding Windows machines. This bot features some of the best, most advanced DDoS
-
