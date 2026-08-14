@@ -1,6 +1,32 @@
 # Dark Web Intelligence Pipeline
 
-Short, current-state summary of the repository as of March 2026.
+MSc thesis project at TU Delft for discovering and analyzing DDoS-for-hire / booter ecosystem content on the dark web.
+
+The project implements a modular research pipeline spanning discovery and crawling, deterministic filtering, LLM-based structured extraction, browser and screenshot automation, ClickHouse storage, Redis-backed work queues, and analyst-in-the-loop verification.
+
+## Results
+
+- **389,006 raw URLs processed**
+- **301 DDoS-related records confirmed through analyst review**
+
+These figures describe the thesis dataset and review outcome; they are not production-deployment or model-accuracy claims.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Seeder / discovery"] --> B["Redis queues"]
+    B --> C["Tor crawler"]
+    C --> D["ClickHouse raw content"]
+    D --> E["IOC extraction and filtering"]
+    E --> B
+    B --> F["LLM structured extraction"]
+    F --> G["ClickHouse findings"]
+    G --> H["Browser / screenshot worker"]
+    G --> I["Analyst review dashboard"]
+    H --> I
+    I --> J["HITL review records"]
+```
 
 ## What this system does
 This pipeline discovers `.onion` pages, crawls and normalizes their content, extracts hard indicators (IOCs), prioritizes/filters pages, runs LLM-based threat parsing, captures screenshots, and serves a human review dashboard.
